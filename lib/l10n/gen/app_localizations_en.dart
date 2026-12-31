@@ -9,6 +9,54 @@ class AppLocalizationsEn extends AppLocalizations {
   AppLocalizationsEn([String locale = 'en']) : super(locale);
 
   @override
+  String get truncatePrompt => 'Delete this message and all later messages? This cannot be undone.';
+
+  @override
+  String get copiedAnswer => 'Answer copied';
+
+  @override
+  String get retryResponse => 'Retry response';
+
+  @override
+  String get stopResponse => 'Stop generating';
+
+  @override
+  String get searchChats => 'Search conversations';
+
+  @override
+  String get selectModel => 'Select a model';
+
+  @override
+  String get searchModels => 'Search models';
+
+  @override
+  String get connectHost => 'Connect to Ollama';
+
+  @override
+  String get connectHint => 'Enter the address of your Ollama server in Settings.';
+
+  @override
+  String get readyHint => 'Send a message to start a conversation.';
+
+  @override
+  String get reasoningLabel => 'Reasoning';
+
+  @override
+  String get emptyResponse => 'The model returned an empty response.';
+
+  @override
+  String get backupError => 'Could not read or save the backup. Check the file and try again.';
+
+  @override
+  String get historyError => 'Could not open this conversation.';
+
+  @override
+  String get emptyModels => 'No models found';
+
+  @override
+  String get loadImage => 'Load image';
+
+  @override
   String get appTitle => 'Ollama';
 
   @override
@@ -30,7 +78,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get tip0 => 'Edit messages by long taping on them';
 
   @override
-  String get tip1 => 'Delete messages by double tapping on them';
+  String get tip1 => 'Double-tap a user message to remove it and all later messages.';
 
   @override
   String get tip2 => 'You can change the theme in settings';
@@ -246,7 +294,8 @@ class AppLocalizationsEn extends AppLocalizations {
       {
         'url': 'Invalid URL',
         'host': 'Invalid Host',
-        'timeout': 'Request Failed. Server issues',
+        'timeout': 'Request timed out',
+        'auth': 'Check your authentication details',
         'ratelimit': 'Too many requests',
         'other': 'Request Failed',
       },
@@ -258,7 +307,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get settingsHostHeaderTitle => 'Set host header';
 
   @override
-  String get settingsHostHeaderInvalid => 'The entered text isn\'t a valid header JSON object';
+  String get settingsHostHeaderInvalid => 'Enter a JSON object with string header names and values';
 
   @override
   String settingsHostInvalidDetailed(String type) {
@@ -380,7 +429,22 @@ class AppLocalizationsEn extends AppLocalizations {
   String get settingsVoiceTtsNotSupportedDescription => 'Text-to-speech services are not supported for the selected language. Select a different language in the language drawer to reenable them.\nOther services like voice recognition and AI thinking will still work as usual, but interaction might not be as fluent.';
 
   @override
-  String get settingsVoicePermissionNot => 'Permissions not granted';
+  String get voiceListen => 'Start listening';
+
+  @override
+  String get voiceListening => 'Listening · Tap to send';
+
+  @override
+  String get voiceThinking => 'Generating · Tap to stop';
+
+  @override
+  String get voiceSpeaking => 'Speaking · Tap to stop';
+
+  @override
+  String get voiceOpenSettings => 'Open system settings';
+
+  @override
+  String get settingsVoicePermissionNot => 'Microphone and speech recognition access required';
 
   @override
   String get settingsVoiceNotEnabled => 'Voice mode not enabled';
@@ -413,10 +477,10 @@ class AppLocalizationsEn extends AppLocalizations {
   String get settingsImportChatsTitle => 'Import';
 
   @override
-  String get settingsImportChatsDescription => 'The following step will import the chats from the selected file. This will overwrite all currently available chats.\nDo you want to continue?';
+  String get settingsImportChatsDescription => 'Importing this file will replace all current chats. Continue?';
 
   @override
-  String get settingsImportChatsImport => 'Import and Erase';
+  String get settingsImportChatsImport => 'Replace chats';
 
   @override
   String get settingsImportChatsCancel => 'Cancel';
@@ -425,10 +489,10 @@ class AppLocalizationsEn extends AppLocalizations {
   String get settingsImportChatsSuccess => 'Chats imported successfully';
 
   @override
-  String get settingsExportInfo => 'This options allows you to export and import your chat history. This can be useful if you want to transfer your chat history to another device or backup your chat history';
+  String get settingsExportInfo => 'Export chats as JSON to back them up or move them to another device.';
 
   @override
-  String get settingsExportWarning => 'Multiple chat histories won\'t be merged! You\'ll loose your current chat history if you import a new one';
+  String get settingsExportWarning => 'Importing replaces all current chats. Export a backup first.';
 
   @override
   String get settingsUpdateCheck => 'Check for updates';

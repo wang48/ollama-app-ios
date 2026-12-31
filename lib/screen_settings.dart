@@ -1,13 +1,10 @@
-import 'dart:convert';
-import 'dart:async';
-
 import 'package:flutter/material.dart';
 
 import 'main.dart';
 import 'worker/haptic.dart';
 import 'worker/update.dart';
 import 'worker/desktop.dart';
-import 'worker/setter.dart';
+import 'settings/host.dart';
 
 import 'package:ollama_app/l10n/gen/app_localizations.dart';
 
@@ -18,7 +15,6 @@ import 'settings/export.dart';
 import 'settings/about.dart';
 
 import 'package:dartx/dartx.dart';
-import 'package:http/http.dart' as http;
 import 'package:bitsdojo_window/bitsdojo_window.dart';
 import 'package:dynamic_color/dynamic_color.dart';
 import 'package:transparent_image/transparent_image.dart';
@@ -320,93 +316,9 @@ class ScreenSettings extends StatefulWidget {
 }
 
 class _ScreenSettingsState extends State<ScreenSettings> {
-  final hostInputController = TextEditingController(
-      text: (useHost)
-          ? fixedHost
-          : (prefs?.getString("host") ?? "http://localhost:11434"));
-  bool hostLoading = false;
-  bool hostInvalidUrl = false;
-  bool hostInvalidHost = false;
-  void checkHost() async {
-    setState(() {
-      hostLoading = true;
-      hostInvalidUrl = false;
-      hostInvalidHost = false;
-    });
-    var tmpHost = hostInputController.text.trim().removeSuffix("/").trim();
-
-    if (tmpHost.isEmpty || !Uri.parse(tmpHost).isAbsolute) {
-      setState(() {
-        hostInvalidUrl = true;
-        hostLoading = false;
-      });
-      return;
-    }
-
-    http.Response? request;
-    try {
-      // don't use centralized client because of unexplainable inconsistency
-      // between the ways of calling a request
-      final requestBase = http.Request("get", Uri.parse(tmpHost))
-        ..headers.addAll(
-          (jsonDecode(prefs!.getString("hostHeaders") ?? "{}") as Map)
-              .cast<String, String>(),
-        )
-        ..followRedirects = false;
-      request = await http.Response.fromStream(await requestBase.send().timeout(
-          Duration(
-              milliseconds:
-                  (5000.0 * (prefs!.getDouble("timeoutMultiplier") ?? 1.0))
-                      .round()), onTimeout: () {
-        return http.StreamedResponse(const Stream.empty(), 408);
-      }));
-    } catch (e) {
-      setState(() {
-        hostInvalidHost = true;
-        hostLoading = false;
-      });
-      return;
-    }
-    if ((request.statusCode == 200 && request.body == "Ollama is running") ||
-        (Uri.parse(tmpHost).toString() == fixedHost)) {
-      setState(() {
-        hostLoading = false;
-        host = tmpHost;
-        if (hostInputController.text != host! &&
-            (Uri.parse(tmpHost).toString() != fixedHost)) {
-          hostInputController.text = host!;
-        }
-      });
-      prefs?.setString("host", host!);
-    } else {
-      setState(() {
-        hostInvalidHost = true;
-        hostLoading = false;
-      });
-    }
-    selectionHaptic();
-  }
-
   double iconSize = 1;
   bool animatedInitialized = false;
   bool animatedDesktop = false;
-
-  @override
-  void initState() {
-    super.initState();
-    WidgetsFlutterBinding.ensureInitialized();
-    if ((Uri.parse(hostInputController.text.trim().removeSuffix("/").trim())
-            .toString() !=
-        fixedHost)) {
-      checkHost();
-    }
-  }
-
-  @override
-  void dispose() {
-    super.dispose();
-    hostInputController.dispose();
-  }
 
   @override
   Widget build(BuildContext context) {
@@ -415,8 +327,8 @@ class _ScreenSettingsState extends State<ScreenSettings> {
       animatedDesktop = desktopLayoutNotRequired(context);
     }
     return PopScope(
-        canPop: !hostLoading,
         onPopInvokedWithResult: (didPop, result) {
+          if (!didPop) return;
           settingsOpen = false;
           FocusManager.instance.primaryFocus?.unfocus();
         },
@@ -442,158 +354,7 @@ class _ScreenSettingsState extends State<ScreenSettings> {
                               height: animatedDesktop ? 8 : 0,
                               child: const SizedBox.shrink()),
                           const SizedBox(height: 8),
-                          TextField(
-                              controller: hostInputController,
-                              keyboardType: TextInputType.url,
-                              autofillHints: const [AutofillHints.url],
-                              readOnly: useHost,
-                              onSubmitted: (value) {
-                                selectionHaptic();
-                                checkHost();
-                              },
-                              decoration: InputDecoration(
-                                  labelText: AppLocalizations.of(context)!
-                                      .settingsHost,
-                                  hintText: "http://localhost:11434",
-                                  prefixIcon: IconButton(
-                                      enableFeedback: false,
-                                      tooltip: AppLocalizations.of(context)!
-                                          .tooltipAddHostHeaders,
-                                      onPressed: () async {
-                                        selectionHaptic();
-                                        String tmp = await prompt(context,
-                                            placeholder:
-                                                "{\"Authorization\": \"Bearer ...\"}",
-                                            title: AppLocalizations.of(context)!
-                                                .settingsHostHeaderTitle,
-                                            value: (prefs!
-                                                    .getString("hostHeaders") ??
-                                                ""),
-                                            enableSuggestions: false,
-                                            valueIfCanceled: "{}",
-                                            validator: (content) async {
-                                          try {
-                                            var tmp = jsonDecode(content);
-                                            tmp as Map<String, dynamic>;
-                                            return true;
-                                          } catch (_) {
-                                            return false;
-                                          }
-                                        },
-                                            validatorError:
-                                                AppLocalizations.of(context)!
-                                                    .settingsHostHeaderInvalid,
-                                            prefill: !((prefs!.getString(
-                                                        "hostHeaders") ??
-                                                    {}) ==
-                                                "{}"));
-                                        prefs!.setString("hostHeaders", tmp);
-                                      },
-                                      icon: const Icon(Icons.add_rounded)),
-                                  suffixIcon: useHost
-                                      ? const SizedBox.shrink()
-                                      : (hostLoading
-                                          ? Transform.scale(
-                                              scale: 0.5,
-                                              child:
-                                                  const CircularProgressIndicator())
-                                          : IconButton(
-                                              enableFeedback: false,
-                                              tooltip:
-                                                  AppLocalizations.of(context)!
-                                                      .tooltipSave,
-                                              onPressed: () {
-                                                selectionHaptic();
-                                                checkHost();
-                                              },
-                                              icon: const Icon(
-                                                  Icons.save_rounded),
-                                            )),
-                                  border: const OutlineInputBorder(),
-                                  error: (hostInvalidHost || hostInvalidUrl)
-                                      ? InkWell(
-                                          onTap: () {
-                                            selectionHaptic();
-                                            ScaffoldMessenger.of(context)
-                                                .showSnackBar(SnackBar(
-                                                    content: Text(AppLocalizations
-                                                            .of(context)!
-                                                        .settingsHostInvalidDetailed(
-                                                            hostInvalidHost
-                                                                ? "host"
-                                                                : "url")),
-                                                    showCloseIcon: true));
-                                          },
-                                          splashFactory: NoSplash.splashFactory,
-                                          highlightColor: Colors.transparent,
-                                          hoverColor: Colors.transparent,
-                                          child: Row(
-                                            children: [
-                                              Icon(Icons.error_rounded,
-                                                  color: Theme.of(context)
-                                                      .colorScheme
-                                                      .error),
-                                              const SizedBox(width: 8),
-                                              Text(
-                                                  AppLocalizations.of(context)!
-                                                      .settingsHostInvalid(
-                                                          hostInvalidHost
-                                                              ? "host"
-                                                              : "url"),
-                                                  style: TextStyle(
-                                                      color: Theme.of(context)
-                                                          .colorScheme
-                                                          .error))
-                                            ],
-                                          ))
-                                      : null,
-                                  helper: InkWell(
-                                      onTap: () {
-                                        selectionHaptic();
-                                      },
-                                      splashFactory: NoSplash.splashFactory,
-                                      highlightColor: Colors.transparent,
-                                      hoverColor: Colors.transparent,
-                                      child: hostLoading
-                                          ? Row(
-                                              children: [
-                                                const Icon(Icons.search_rounded,
-                                                    color: Colors.grey),
-                                                const SizedBox(width: 8),
-                                                Text(
-                                                    AppLocalizations.of(
-                                                            context)!
-                                                        .settingsHostChecking,
-                                                    style: const TextStyle(
-                                                        color: Colors.grey,
-                                                        fontFamily:
-                                                            "monospace"))
-                                              ],
-                                            )
-                                          : Row(
-                                              children: [
-                                                Icon(Icons.check_rounded,
-                                                    color: Colors.green
-                                                        .harmonizeWith(
-                                                            Theme.of(context)
-                                                                .colorScheme
-                                                                .primary)),
-                                                const SizedBox(width: 8),
-                                                Text(
-                                                    AppLocalizations.of(
-                                                            context)!
-                                                        .settingsHostValid,
-                                                    style: TextStyle(
-                                                        color: Colors.green
-                                                            .harmonizeWith(
-                                                                Theme.of(
-                                                                        context)
-                                                                    .colorScheme
-                                                                    .primary),
-                                                        fontFamily:
-                                                            "monospace"))
-                                              ],
-                                            ))))
+                          const HostField(),
                         ]);
                         var column2 =
                             Column(mainAxisSize: MainAxisSize.min, children: [
@@ -715,12 +476,14 @@ class _ScreenSettingsState extends State<ScreenSettings> {
                                                     await Future.delayed(
                                                         const Duration(
                                                             milliseconds: 200));
+                                                    if (!mounted) return;
                                                     setState(() {
                                                       iconSize = 1.2;
                                                     });
                                                     await Future.delayed(
                                                         const Duration(
                                                             milliseconds: 200));
+                                                    if (!mounted) return;
                                                     setState(() {
                                                       iconSize = 1;
                                                     });

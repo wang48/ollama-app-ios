@@ -9,6 +9,54 @@ class AppLocalizationsZh extends AppLocalizations {
   AppLocalizationsZh([String locale = 'zh']) : super(locale);
 
   @override
+  String get truncatePrompt => '要删除这条消息及之后的所有消息吗？此操作无法撤销。';
+
+  @override
+  String get copiedAnswer => '已复制回答正文';
+
+  @override
+  String get retryResponse => '重新生成';
+
+  @override
+  String get stopResponse => '停止生成';
+
+  @override
+  String get searchChats => '搜索聊天记录';
+
+  @override
+  String get selectModel => '选择模型';
+
+  @override
+  String get searchModels => '搜索模型';
+
+  @override
+  String get connectHost => '连接 Ollama';
+
+  @override
+  String get connectHint => '请在设置中填写 Ollama 服务器地址。';
+
+  @override
+  String get readyHint => '发送一条消息，开始对话。';
+
+  @override
+  String get reasoningLabel => '思考过程';
+
+  @override
+  String get emptyResponse => '模型没有返回内容。';
+
+  @override
+  String get backupError => '无法读取或保存备份，请检查文件后重试。';
+
+  @override
+  String get historyError => '无法打开这条聊天记录。';
+
+  @override
+  String get emptyModels => '未找到模型';
+
+  @override
+  String get loadImage => '加载图片';
+
+  @override
   String get appTitle => 'Ollama';
 
   @override
@@ -30,7 +78,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get tip0 => '长按编辑消息';
 
   @override
-  String get tip1 => '双击删除消息';
+  String get tip1 => '双击用户消息可删除它及后续消息';
 
   @override
   String get tip2 => '您可以在设置中更改主题';
@@ -234,7 +282,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get settingsHost => '主机地址';
 
   @override
-  String get settingsHostValid => '有效主机地址';
+  String get settingsHostValid => '已连接';
 
   @override
   String get settingsHostChecking => '正在检查主机地址';
@@ -244,20 +292,22 @@ class AppLocalizationsZh extends AppLocalizations {
     String _temp0 = intl.Intl.selectLogic(
       type,
       {
-        'url': '无效的URL',
-        'host': '无效的主机地址',
-        'timeout': '请求失败。服务器问题',
+        'url': '网址无效',
+        'host': '无法连接到主机',
+        'timeout': '请求超时',
+        'auth': '请检查身份验证信息',
+        'ratelimit': '请求过于频繁',
         'other': '请求失败',
       },
     );
-    return '问题：$_temp0';
+    return '$_temp0';
   }
 
   @override
   String get settingsHostHeaderTitle => '设置主机请求头';
 
   @override
-  String get settingsHostHeaderInvalid => '输入的文本不是有效的标题 JSON 对象';
+  String get settingsHostHeaderInvalid => '请输入有效的 JSON 对象，请求头名称和值都必须是字符串';
 
   @override
   String settingsHostInvalidDetailed(String type) {
@@ -379,7 +429,22 @@ class AppLocalizationsZh extends AppLocalizations {
   String get settingsVoiceTtsNotSupportedDescription => '所选的语言不支持文字转语音服务，您可能需要选择其他语言以启用该功能。\n语音识别和 AI 等其他服务仍可正常工作，但交互可能无法流畅运行。';
 
   @override
-  String get settingsVoicePermissionNot => '未授予权限';
+  String get voiceListen => '开始聆听';
+
+  @override
+  String get voiceListening => '正在聆听，轻点发送';
+
+  @override
+  String get voiceThinking => '正在生成，轻点停止';
+
+  @override
+  String get voiceSpeaking => '正在朗读，轻点停止';
+
+  @override
+  String get voiceOpenSettings => '前往系统设置';
+
+  @override
+  String get settingsVoicePermissionNot => '需授予麦克风和语音识别权限';
 
   @override
   String get settingsVoiceNotEnabled => '语音模式未启用';
@@ -412,10 +477,10 @@ class AppLocalizationsZh extends AppLocalizations {
   String get settingsImportChatsTitle => '导入';
 
   @override
-  String get settingsImportChatsDescription => '以下步骤将从所选文件导入聊天记录。这将覆盖所有当前的聊天记录。\n您要继续吗？';
+  String get settingsImportChatsDescription => '导入此文件将覆盖所有现有聊天记录。要继续吗？';
 
   @override
-  String get settingsImportChatsImport => '导入并删除';
+  String get settingsImportChatsImport => '确认覆盖';
 
   @override
   String get settingsImportChatsCancel => '取消';
@@ -424,10 +489,10 @@ class AppLocalizationsZh extends AppLocalizations {
   String get settingsImportChatsSuccess => '聊天记录导入成功';
 
   @override
-  String get settingsExportInfo => '这个选项允许您导出和导入您的聊天记录。如果您想将聊天记录转移到另一台设备或备份您的聊天记录，这可能会很有用。';
+  String get settingsExportInfo => '将聊天记录导出为 JSON 文件，可用于备份或迁移到其他设备。';
 
   @override
-  String get settingsExportWarning => '多个聊天记录将不会合并！如果导入新的聊天记录，您将丢失当前的聊天记录';
+  String get settingsExportWarning => '导入会覆盖所有现有聊天记录。建议先导出备份。';
 
   @override
   String get settingsUpdateCheck => '检查更新';

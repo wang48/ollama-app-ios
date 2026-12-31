@@ -9,6 +9,54 @@ class AppLocalizationsDe extends AppLocalizations {
   AppLocalizationsDe([String locale = 'de']) : super(locale);
 
   @override
+  String get truncatePrompt => 'Diese und alle folgenden Nachrichten löschen? Das lässt sich nicht rückgängig machen.';
+
+  @override
+  String get copiedAnswer => 'Antwort kopiert';
+
+  @override
+  String get retryResponse => 'Antwort erneut anfordern';
+
+  @override
+  String get stopResponse => 'Generierung stoppen';
+
+  @override
+  String get searchChats => 'Chats durchsuchen';
+
+  @override
+  String get selectModel => 'Modell wählen';
+
+  @override
+  String get searchModels => 'Modelle durchsuchen';
+
+  @override
+  String get connectHost => 'Mit Ollama verbinden';
+
+  @override
+  String get connectHint => 'Gib in den Einstellungen die Adresse deines Ollama-Servers ein.';
+
+  @override
+  String get readyHint => 'Sende eine Nachricht, um einen Chat zu starten.';
+
+  @override
+  String get reasoningLabel => 'Denkprozess';
+
+  @override
+  String get emptyResponse => 'Das Modell hat eine leere Antwort gesendet.';
+
+  @override
+  String get backupError => 'Die Sicherung konnte nicht gelesen oder gespeichert werden. Prüfe die Datei und versuche es erneut.';
+
+  @override
+  String get historyError => 'Dieser Chat konnte nicht geöffnet werden.';
+
+  @override
+  String get emptyModels => 'Keine Modelle gefunden';
+
+  @override
+  String get loadImage => 'Bild laden';
+
+  @override
   String get appTitle => 'Ollama';
 
   @override
@@ -380,7 +428,22 @@ class AppLocalizationsDe extends AppLocalizations {
   String get settingsVoiceTtsNotSupportedDescription => 'Sprachausgabedienste sind nicht für die ausgewählte Sprache verfügbar. Wähle eine andere Sprache im Sprachwähler, um diese wieder zu aktivieren.\nAndere Dienste, wie Spracherkennung und KI-Denken werden noch immer wie gewohnt funktionieren, doch die Interaktion könnte möglicherweise nicht gleich fließend sein.';
 
   @override
-  String get settingsVoicePermissionNot => 'Berechtigungen nicht erteilt';
+  String get voiceListen => 'Zuhören starten';
+
+  @override
+  String get voiceListening => 'Hört zu · Zum Senden tippen';
+
+  @override
+  String get voiceThinking => 'Antwort wird erstellt · Zum Stoppen tippen';
+
+  @override
+  String get voiceSpeaking => 'Liest vor · Zum Stoppen tippen';
+
+  @override
+  String get voiceOpenSettings => 'Systemeinstellungen öffnen';
+
+  @override
+  String get settingsVoicePermissionNot => 'Zugriff auf Mikrofon und Spracherkennung erforderlich';
 
   @override
   String get settingsVoiceNotEnabled => 'Voice Mode nicht aktiviert';

@@ -1,19 +1,17 @@
-import 'dart:io';
-
 import 'package:flutter/material.dart';
 import 'package:flutter/foundation.dart';
 
 import 'package:bitsdojo_window/bitsdojo_window.dart';
 
 bool desktopFeature({bool web = false}) {
-  try {
-    return (Platform.isWindows ||
-        Platform.isLinux ||
-        Platform.isMacOS ||
-        (web ? kIsWeb : false));
-  } catch (_) {
-    return web ? kIsWeb : false;
-  }
+  if (kIsWeb) return web;
+  return switch (defaultTargetPlatform) {
+    TargetPlatform.windows ||
+    TargetPlatform.macOS ||
+    TargetPlatform.linux =>
+      true,
+    _ => false,
+  };
 }
 
 bool desktopLayout(BuildContext context,

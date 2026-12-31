@@ -16,11 +16,9 @@ dependencies:
   intl: any
   shared_preferences: ^2.2.3
   flutter_chat_ui: ^1.6.13
-  scroll_to_index: ^3.0.1
+  flutter_chat_types: ^3.6.2
   uuid: ^4.4.0
-  animated_text_kit: ^4.2.2
   image_picker: ^1.1.1
-  visibility_detector: ^0.4.0+2
   http: ^1.2.1
   dartx: ^1.2.0
   smooth_page_indicator: ^1.1.0
@@ -28,6 +26,7 @@ dependencies:
   simple_icons: ^14.6.1
   url_launcher: ^6.2.6
   flutter_markdown: ^0.7.1
+  markdown: ^7.3.0
   file_picker: ^8.0.3
   file_selector: ^1.0.3
   bitsdojo_window: ^0.1.6
@@ -42,9 +41,7 @@ dependencies:
       url: https://github.com/mumu-lhl/flutter_tts.git
       ref: 607fd86d44592407f9df5c980614c7bf7141f4f8
   permission_handler: ^11.3.1
-  datetime_loop: ^1.2.0
   dynamic_color: ^1.7.0
-  volume_controller: ^3.3.1
   universal_html: ^2.2.4
   pwa_install: ^0.0.5
 

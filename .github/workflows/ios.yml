@@ -1,0 +1,50 @@
+name: iOS checks
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version-file: pubspec.yaml
+          cache: true
+      - name: Restore locked packages
+        run: flutter pub get --enforce-lockfile
+      - name: Check generated translations
+        run: |
+          flutter gen-l10n
+          git diff --exit-code -- lib/l10n/gen untranslated_messages.json
+      - run: flutter analyze --no-pub
+      - run: flutter test --no-pub --reporter expanded
+      - name: Build the iOS simulator app
+        run: flutter build ios --simulator --debug --no-pub
+      - name: Check that the app stays open after launch
+        run: |
+          device=$(xcrun simctl list devices available -j | jq -er 'first(.devices[][] | select(.name | startswith("iPhone")) | .udid)')
+          app=build/ios/iphonesimulator/Runner.app
+          bundle=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$app/Info.plist")
+          xcrun simctl bootstatus "$device" -b
+          xcrun simctl install "$device" "$app"
+          initial=$(xcrun simctl launch --terminate-running-process "$device" "$bundle")
+          sleep 8
+          resumed=$(xcrun simctl launch "$device" "$bundle")
+          echo "Initial $initial, resumed $resumed"
+          test -n "$initial" && test "$initial" = "$resumed"
+      - name: Build the unsigned iOS release
+        run: flutter build ios --release --no-codesign --no-pub

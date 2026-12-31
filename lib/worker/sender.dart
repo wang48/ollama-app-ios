@@ -1,442 +1,372 @@
+import 'dart:async';
 import 'dart:convert';
-import 'dart:io';
 
 import 'package:flutter/material.dart';
-import 'package:ollama_app/worker/clients.dart';
+import 'package:flutter_chat_types/flutter_chat_types.dart' as types;
+import 'package:http/http.dart' as http;
+import 'package:ollama_dart/ollama_dart.dart' as llama;
+import 'package:uuid/uuid.dart';
 
+import '../l10n/gen/app_localizations.dart';
+import '../main.dart';
+import 'chat_store.dart';
+import 'clients.dart';
 import 'haptic.dart';
+import 'message_history.dart';
 import 'reasoning.dart';
 import 'setter.dart';
-import '../main.dart';
 
-import 'package:ollama_app/l10n/gen/app_localizations.dart';
+int get _keepAlive => int.tryParse(prefs!.getString('keepAlive') ?? '') ?? 300;
 
-import 'package:ollama_dart/ollama_dart.dart' as llama;
-import 'package:dartx/dartx.dart';
-import 'package:uuid/uuid.dart';
-// ignore: depend_on_referenced_packages
-import 'package:flutter_chat_types/flutter_chat_types.dart' as types;
-// import 'package:scroll_to_index/scroll_to_index.dart';
+Duration _timeout(int seconds) => Duration(
+      seconds: (seconds * (prefs!.getDouble('timeoutMultiplier') ?? 1)).round(),
+    );
 
-List<String> images = [];
-Future<List<llama.Message>> getHistory([String? addToSystem]) async {
-  var system = prefs?.getString("system") ?? "You are a helpful assistant";
-  if (prefs!.getBool("noMarkdown") ?? false) {
-    system +=
-        "\nYou must not use markdown or any other formatting language in any way!";
-  }
-  if (addToSystem != null) {
-    system += "\n$addToSystem";
-  }
-
-  List<llama.Message> history = (prefs!.getBool("useSystem") ?? true)
-      ? [llama.Message(role: llama.MessageRole.system, content: system)]
-      : [];
-  List<llama.Message> history2 = [];
-  images = [];
-  for (var i = 0; i < messages.length; i++) {
-    if (jsonDecode(jsonEncode(messages[i]))["text"] != null) {
-      history2.add(llama.Message(
-          role: (messages[i].author.id == user.id)
-              ? llama.MessageRole.user
-              : llama.MessageRole.system,
-          content: stripReasoningComment(
-              jsonDecode(jsonEncode(messages[i]))["text"] as String),
-          images: (images.isNotEmpty) ? images : null));
-      images = [];
-    } else {
-      var uri = jsonDecode(jsonEncode(messages[i]))["uri"] as String;
-      String content = (uri.startsWith("data:image/png;base64,"))
-          ? uri.removePrefix("data:image/png;base64,")
-          : base64.encode(await File(uri).readAsBytes());
-      uri = uri.removePrefix("data:image/png;base64,");
-      images.add(content);
-    }
-  }
-
-  history.addAll(history2.reversed.toList());
-  return history;
+Future<List<llama.Message>> getHistory([String? addToSystem]) {
+  final system = [
+    prefs!.getString('system') ?? 'You are a helpful assistant',
+    if (prefs!.getBool('noMarkdown') ?? false)
+      'You must not use markdown or any other formatting language in any way!',
+    if (addToSystem != null) addToSystem,
+  ].join('\n');
+  return buildChatHistory(
+    List.of(messages),
+    userId: user.id,
+    systemPrompt: (prefs!.getBool('useSystem') ?? true) ? system : null,
+  );
 }
 
-List getHistoryString([String? uuid]) {
-  uuid ??= chatUuid!;
-  List messages = [];
-  for (var i = 0; i < (prefs!.getStringList("chats") ?? []).length; i++) {
-    if (jsonDecode((prefs!.getStringList("chats") ?? [])[i])["uuid"] == uuid) {
-      messages = jsonDecode(
-          jsonDecode((prefs!.getStringList("chats") ?? [])[i])["messages"]);
-      break;
-    }
-  }
-
-  if (messages[0]["role"] == "system") {
-    messages.removeAt(0);
-  }
-  for (var i = 0; i < messages.length; i++) {
-    if (messages[i]["type"] == "image") {
-      messages[i] = {
-        "role": messages[i]["role"]!,
-        "content": "<${messages[i]["role"]} inserted an image>"
-      };
-    } else if ((messages[i] as Map).containsKey("content")) {
-      messages[i]["content"] =
-          stripReasoningComment(messages[i]["content"] as String);
-    }
-  }
-
-  return messages;
+List<Map<String, String>> getHistoryString([String? uuid]) {
+  final id = uuid ?? chatUuid;
+  if (id == null) return [];
+  return titleTranscript(ChatStore(prefs!).history(id));
 }
 
 Future<String> getTitleAi(List history) async {
-  final locale = mainContext != null
-      ? Localizations.localeOf(mainContext!)
+  final context = mainContext;
+  final locale = context != null && context.mounted
+      ? Localizations.localeOf(context)
       : WidgetsBinding.instance.platformDispatcher.locale;
-  final localeTag = locale.toLanguageTag();
-  final generated = await ollamaClient
-      .generateChatCompletion(
-        request: llama.GenerateChatCompletionRequest(
+  final transport = http.Client();
+  try {
+    final generated = await createOllamaClient(client: transport)
+        .generateChatCompletion(
+          request: llama.GenerateChatCompletionRequest(
             model: model!,
             messages: [
               const llama.Message(
-                  role: llama.MessageRole.system,
-                  content:
-                      "You generate concise three to six word titles that summarise the conversation's main topic. Follow the locale provided by the user, never mention the assistant, and avoid markdown, emojis, or generic words like 'session'."),
+                role: llama.MessageRole.system,
+                content:
+                    "You generate concise three to six word titles that summarise the conversation's main topic. Follow the locale provided by the user, never mention the assistant, and avoid markdown, emojis, or generic words like 'session'.",
+              ),
               llama.Message(
-                  role: llama.MessageRole.user,
-                  content:
-                      "Locale: $localeTag\nConversation transcript:\n```\n${jsonEncode(history)}\n```")
+                role: llama.MessageRole.user,
+                content:
+                    'Locale: ${locale.toLanguageTag()}\nConversation transcript:\n```\n${jsonEncode(history)}\n```',
+              ),
             ],
-            keepAlive: int.parse(prefs!.getString("keepAlive") ?? "300")),
-      )
-      .timeout(Duration(
-          seconds:
-              (10.0 * (prefs!.getDouble("timeoutMultiplier") ?? 1.0)).round()));
-  var title = generated.message.content;
-  title = title.replaceAll("\n", " ");
-
-  var terms = [
-    "\"",
-    "'",
-    "*",
-    "_",
-    ".",
-    ",",
-    "!",
-    "?",
-    ":",
-    ";",
-    "(",
-    ")",
-    "[",
-    "]",
-    "{",
-    "}"
-  ];
-  for (var i = 0; i < terms.length; i++) {
-    title = title.replaceAll(terms[i], "");
+            keepAlive: _keepAlive,
+          ),
+        )
+        .timeout(_timeout(10));
+    return assistantAnswer(generated.message.content)
+        .replaceAll(RegExp(r'<[^>]*>'), '')
+        .replaceAll(RegExp(r'["*_\x60]'), '')
+        .replaceAll(RegExp(r'\s+'), ' ')
+        .trim();
+  } finally {
+    transport.close();
   }
-
-  title = title.replaceAll(RegExp(r'<.*?>', dotAll: true), "");
-  if (title.split(":").length == 2) {
-    title = title.split(":")[1];
-  }
-
-  while (title.contains("  ")) {
-    title = title.replaceAll("  ", " ");
-  }
-  return title.trim();
 }
 
+/// A title request may finish after a rename, deletion or chat switch.
 Future<void> setTitleAi(List history) async {
+  final id = chatUuid;
+  if (id == null || history.isEmpty) return;
+  final store = ChatStore(prefs!);
+  final beforeImport = store.importRevision;
+  final initial = store.summary(id);
+  if (initial == null) return;
   try {
-    var title = await getTitleAi(history);
-    var tmp = (prefs!.getStringList("chats") ?? []);
-    for (var i = 0; i < tmp.length; i++) {
-      if (jsonDecode((prefs!.getStringList("chats") ?? [])[i])["uuid"] ==
-          chatUuid) {
-        var tmp2 = jsonDecode(tmp[i]);
-        tmp2["title"] = title;
-        tmp[i] = jsonEncode(tmp2);
-        break;
-      }
+    final title = await getTitleAi(history);
+    final current = store.summary(id);
+    if (beforeImport == store.importRevision &&
+        title.isNotEmpty &&
+        current != null &&
+        current.title == initial.title) {
+      await store.rename(id, title);
     }
-    prefs!.setStringList("chats", tmp);
-  } catch (_) {}
+  } catch (_) {
+    // Title generation is optional. A failed request must not undo the answer.
+  }
 }
 
-Future<String> send(String value, BuildContext context, Function setState,
-    {void Function(String currentText, bool done)? onStream,
-    String? addToSystem}) async {
-  selectionHaptic();
-  setState(() {
-    sendable = false;
-  });
+_Generation? _generation;
+String? _interruptedReplyId;
+bool get isGenerating => _generation != null;
 
-  if (host == null) {
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-        content: Text(AppLocalizations.of(context)!.noHostSelected),
-        showCloseIcon: true));
-    if (onStream != null) {
-      onStream("", true);
-    }
-    return "";
-  }
+int get _promptIndex =>
+    messages.isNotEmpty && messages.first.id == _interruptedReplyId ? 1 : 0;
 
-  if (!chatAllowed || model == null) {
-    if (model == null) {
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-          content: Text(AppLocalizations.of(context)!.noModelSelected),
-          showCloseIcon: true));
-    }
-    if (onStream != null) {
-      onStream("", true);
-    }
-    return "";
-  }
+bool get canRetryLastMessage {
+  final index = _promptIndex;
+  return !isGenerating &&
+      index < messages.length &&
+      messages[index] is types.TextMessage &&
+      messages[index].author.id == user.id;
+}
 
-  bool newChat = false;
-  if (chatUuid == null) {
-    newChat = true;
-    chatUuid = const Uuid().v4();
-    prefs!.setStringList(
-        "chats",
-        (prefs!.getStringList("chats") ?? []).append([
-          jsonEncode({
-            "title": AppLocalizations.of(context)!.newChatTitle,
-            "uuid": chatUuid,
-            "messages": []
-          })
-        ]).toList());
-  }
+Future<String> retryLastMessage(BuildContext context, StateSetter setState) {
+  if (!canRetryLastMessage) return Future.value('');
+  final prompt = messages[_promptIndex] as types.TextMessage;
+  return _send(prompt.text, context, setState, retry: true);
+}
 
-  var history = await getHistory(addToSystem);
+/// Each request owns its transport. Closing it interrupts a stalled response
+/// without closing model discovery or a new conversation's connection.
+class _Generation {
+  _Generation(this.id);
 
-  history.add(llama.Message(
-      role: llama.MessageRole.user,
-      content: value.trim(),
-      images: (images.isNotEmpty) ? images : null));
-  messages.insert(
-      0,
-      types.TextMessage(
-          author: user, id: const Uuid().v4(), text: value.trim()));
+  final String id;
+  final _host = host;
+  bool promptSaved = false;
+  final String replyId = const Uuid().v4();
+  final client = http.Client();
+  final buffer = ReplyBuffer();
+  final stopped = Completer<void>();
+  Timer? _refresh;
 
-  saveChat(chatUuid!, setState);
+  bool get current => _generation == this && chatUuid == id && host == _host;
 
-  setState(() {});
-  chatAllowed = false;
-
-  String text = "";
-  String newId = const Uuid().v4();
-  final DateTime requestStartedAt = DateTime.now();
-  DateTime? reasoningStart;
-  DateTime? reasoningEnd;
-  String reasoningBuffer = "";
-
-  try {
-    if ((prefs!.getString("requestType") ?? "stream") == "stream") {
-      final stream = ollamaClient
-          .generateChatCompletionStream(
-            request: llama.GenerateChatCompletionRequest(
-                model: model!,
-                messages: history,
-                keepAlive: int.parse(prefs!.getString("keepAlive") ?? "300")),
-          )
-          .timeout(Duration(
-              seconds: (30.0 * (prefs!.getDouble("timeoutMultiplier") ?? 1.0))
-                  .round()));
-
-      await for (final res in stream) {
-        text += (res.message.content);
-        final thinkingChunk = res.message.thinking;
-        if (thinkingChunk != null && thinkingChunk.isNotEmpty) {
-          reasoningBuffer += thinkingChunk;
-          reasoningStart ??= DateTime.now();
-        }
-        final payload = parseRawAssistantText(text);
-        final combinedReasoning = payload.reasoning.isNotEmpty
-            ? payload.reasoning
-            : reasoningBuffer.trimRight();
-        String combinedAnswer =
-            (payload.answer.isNotEmpty ? payload.answer : text);
-        final hasReasoning = combinedReasoning.isNotEmpty;
-        final thinkClosed =
-            payload.reasoning.isNotEmpty ? payload.thinkClosed : res.done;
-        if (hasReasoning && thinkClosed && reasoningEnd == null) {
-          reasoningEnd = DateTime.now();
-        }
-        int? durationMs;
-        final start = reasoningStart;
-        final end = reasoningEnd;
-        if (start != null && end != null) {
-          durationMs = end.difference(start).inMilliseconds;
-        }
-        String messageContent = combinedAnswer;
-        if (hasReasoning) {
-          final updatedPayload = ReasoningPayload(
-            reasoning: combinedReasoning,
-            answer: combinedAnswer,
-            thinkClosed: thinkClosed,
-            durationMs: durationMs,
-          );
-          messageContent =
-              "${updatedPayload.answer}${encodeReasoningComment(updatedPayload)}";
-        }
-        for (var i = 0; i < messages.length; i++) {
-          if (messages[i].id == newId) {
-            messages.removeAt(i);
-            break;
-          }
-        }
-        if (chatAllowed) return "";
-        messages.insert(
-            0,
-            types.TextMessage(
-                author: assistant, id: newId, text: messageContent));
-        //TODO: add functionality
-        //
-        // chatKey!.currentState!.scrollToMessage(messages[1].id,
-        //     preferPosition: AutoScrollPosition.end);
-        if (onStream != null) {
-          onStream(combinedAnswer, false);
-        }
-        setState(() {});
-      }
-      final payload = parseRawAssistantText(text);
-      final combinedReasoning = payload.reasoning.isNotEmpty
-          ? payload.reasoning
-          : reasoningBuffer.trimRight();
-      String combinedAnswer = payload.answer.isNotEmpty ? payload.answer : text;
-      final hasReasoning = combinedReasoning.isNotEmpty;
-      if (hasReasoning) {
-        reasoningStart ??= requestStartedAt;
-        reasoningEnd ??= DateTime.now();
-      }
-      int? durationMs;
-      final start = reasoningStart;
-      final end = reasoningEnd;
-      if (start != null && end != null) {
-        durationMs = end.difference(start).inMilliseconds;
-      }
-      final thinkClosed =
-          payload.reasoning.isNotEmpty ? payload.thinkClosed : true;
-      String finalMessageText = combinedAnswer;
-      if (hasReasoning) {
-        final finalPayload = ReasoningPayload(
-          reasoning: combinedReasoning,
-          answer: combinedAnswer,
-          thinkClosed: thinkClosed,
-          durationMs: durationMs,
-        );
-        finalMessageText =
-            "${finalPayload.answer}${encodeReasoningComment(finalPayload)}";
-        text = finalPayload.answer;
-      } else {
-        text = combinedAnswer;
-      }
-      for (var i = 0; i < messages.length; i++) {
-        if (messages[i].id == newId) {
-          messages[i] = types.TextMessage(
-              author: assistant, id: newId, text: finalMessageText);
-          break;
-        }
-      }
-      setState(() {});
-      heavyHaptic();
-    } else {
-      llama.GenerateChatCompletionResponse request;
-      final DateTime nonStreamStart = DateTime.now();
-      request = await ollamaClient
-          .generateChatCompletion(
-            request: llama.GenerateChatCompletionRequest(
-                model: model!,
-                messages: history,
-                keepAlive: int.parse(prefs!.getString("keepAlive") ?? "300")),
-          )
-          .timeout(Duration(
-              seconds: (30.0 * (prefs!.getDouble("timeoutMultiplier") ?? 1.0))
-                  .round()));
-      if (chatAllowed) return "";
-      final payload = parseRawAssistantText(request.message.content);
-      final thinking = request.message.thinking?.trim() ?? "";
-      final combinedReasoning =
-          payload.reasoning.isNotEmpty ? payload.reasoning : thinking;
-      String assistantMessage =
-          payload.answer.isNotEmpty ? payload.answer : request.message.content;
-      if (combinedReasoning.isNotEmpty) {
-        final durationMs =
-            DateTime.now().difference(nonStreamStart).inMilliseconds;
-        final finalPayload = ReasoningPayload(
-          reasoning: combinedReasoning,
-          answer: assistantMessage,
-          thinkClosed:
-              payload.reasoning.isNotEmpty ? payload.thinkClosed : true,
-          durationMs: durationMs,
-        );
-        assistantMessage =
-            "${finalPayload.answer}${encodeReasoningComment(finalPayload)}";
-        text = finalPayload.answer;
-      } else {
-        text = assistantMessage;
-      }
-      messages.insert(
-          0,
-          types.TextMessage(
-              author: assistant, id: newId, text: assistantMessage));
-      setState(() {});
-      heavyHaptic();
-    }
-  } catch (e) {
-    for (var i = 0; i < messages.length; i++) {
-      if (messages[i].id == newId) {
-        messages.removeAt(i);
-        break;
-      }
-    }
-    setState(() {
-      chatAllowed = true;
-      messages.removeAt(0);
-      if (messages.isEmpty) {
-        var tmp = (prefs!.getStringList("chats") ?? []);
-        for (var i = 0; i < tmp.length; i++) {
-          if (jsonDecode((prefs!.getStringList("chats") ?? [])[i])["uuid"] ==
-              chatUuid) {
-            tmp.removeAt(i);
-            prefs!.setStringList("chats", tmp);
-            break;
-          }
-        }
-        chatUuid = null;
-      }
+  // Coalesce bursts, but flush even if the server pauses between tokens.
+  void schedule(VoidCallback update) {
+    _refresh ??= Timer(const Duration(milliseconds: 40), () {
+      _refresh = null;
+      if (current) update();
     });
-    // ignore: use_build_context_synchronously
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-        content:
-            // ignore: use_build_context_synchronously
-            Text(AppLocalizations.of(context)!.settingsHostInvalid("timeout")),
-        showCloseIcon: true));
-    return "";
   }
-  //TODO: add functionality
-  //
-  // chatKey!.currentState!
-  //     .scrollToMessage(messages[1].id, preferPosition: AutoScrollPosition.end);
-  if ((prefs!.getString("requestType") ?? "stream") == "stream") {
-    if (onStream != null) {
-      onStream(text, true);
+
+  String render({required bool done}) {
+    if (done) _refresh?.cancel();
+    final payload = buffer.snapshot(done: done);
+    if (payload.reasoning.isEmpty && payload.answer.isEmpty) return '';
+    // Ephemeral UI state can carry the object directly. Only encode the
+    // backward-compatible comment once, before persistence or cancellation.
+    final reply = types.TextMessage(
+      author: assistant,
+      id: replyId,
+      text: done ? assistantMessageText(payload) : payload.answer,
+      metadata:
+          !done && payload.reasoning.isNotEmpty ? {'reasoning': payload} : null,
+    );
+    if (messages.isNotEmpty && messages.first.id == replyId) {
+      messages[0] = reply;
+    } else {
+      messages.insert(0, reply);
     }
+    return payload.answer;
   }
-  saveChat(chatUuid!, setState);
 
-  if (newChat && (prefs!.getBool("generateTitles") ?? true)) {
-    void setTitle() async {
-      await setTitleAi(getHistoryString());
-      setState(() {});
+  void close() {
+    _refresh?.cancel();
+    client.close();
+    stopped.complete();
+    _generation = null;
+    chatAllowed = model != null && host != null;
+  }
+}
+
+void _apply(VoidCallback change) => change();
+
+Future<void> _savePartialReply(_Generation request) async {
+  request.render(done: true);
+  if (messages.isNotEmpty && messages.first.id == request.replyId) {
+    _interruptedReplyId = request.replyId;
+  } else if (request.promptSaved) {
+    return;
+  }
+  // A stop can arrive while the first store.create is still in progress.
+  // Keep the prompt in memory and retryable even when storage is unavailable.
+  try {
+    await saveChat(request.id, _apply);
+  } on Exception {
+    return;
+  } on StateError {
+    return;
+  }
+}
+
+void cancelGeneration() {
+  final request = _generation;
+  if (request == null) return;
+  if (request.current) unawaited(_savePartialReply(request));
+  request.close();
+}
+
+Future<void> _readReply(
+  _Generation generation,
+  llama.GenerateChatCompletionRequest request,
+  VoidCallback update,
+) async {
+  final client = createOllamaClient(client: generation.client);
+  if ((prefs!.getString('requestType') ?? 'stream') != 'stream') {
+    final response = await client
+        .generateChatCompletion(request: request)
+        .timeout(_timeout(30));
+    generation.buffer.add(
+      response.message.content,
+      thinking: response.message.thinking,
+    );
+    return;
+  }
+
+  final chunks =
+      StreamIterator(client.generateChatCompletionStream(request: request));
+  final timeout = _timeout(30);
+  try {
+    while (await chunks.moveNext().timeout(timeout)) {
+      if (!generation.current) return;
+      final response = chunks.current;
+      generation.buffer.add(
+        response.message.content,
+        thinking: response.message.thinking,
+      );
+      if (response.done) return;
+      generation.schedule(update);
     }
+    throw const FormatException('Incomplete assistant response');
+  } finally {
+    // The SDK stream can wait for EOF during cancellation. A done frame or
+    // timeout is already terminal, so release the UI and close the transport.
+    unawaited(chunks.cancel());
+  }
+}
 
-    setTitle();
+Future<String> send(
+  String value,
+  BuildContext context,
+  StateSetter setState, {
+  void Function(String currentText, bool done)? onStream,
+  String? addToSystem,
+}) =>
+    _send(
+      value,
+      context,
+      setState,
+      onStream: onStream,
+      addToSystem: addToSystem,
+    );
+
+Future<String> _send(
+  String value,
+  BuildContext context,
+  StateSetter setState, {
+  void Function(String currentText, bool done)? onStream,
+  String? addToSystem,
+  bool retry = false,
+}) async {
+  final strings = AppLocalizations.of(context)!;
+  final selectedModel = model;
+  final prompt = value.trim();
+  void showError(String message) {
+    if (!context.mounted) return;
+    ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(SnackBar(content: Text(message), showCloseIcon: true));
   }
 
+  if (host == null ||
+      selectedModel == null ||
+      !chatAllowed ||
+      isGenerating ||
+      prompt.isEmpty) {
+    if (host == null) {
+      showError(strings.noHostSelected);
+    } else if (selectedModel == null) {
+      showError(strings.noModelSelected);
+    }
+    onStream?.call('', true);
+    return '';
+  }
+
+  // Acquire the lock before the first file read or preference write.
+  selectionHaptic();
+  final store = ChatStore(prefs!);
+  final id = chatUuid ??= const Uuid().v4();
+  final request = _generation = _Generation(id);
+  chatAllowed = false;
+  if (!retry) {
+    messages.insert(
+      0,
+      types.TextMessage(author: user, id: const Uuid().v4(), text: prompt),
+    );
+  } else if (_promptIndex == 1) {
+    messages.removeAt(0);
+  }
+  _interruptedReplyId = null;
   setState(() {});
-  chatAllowed = true;
-  return text;
+
+  String answer = '';
+  try {
+    final newChat = store.summary(id) == null;
+    if (newChat) await store.create(id, strings.newChatTitle);
+    if (!request.current) return '';
+    await saveChat(id, _apply);
+    request.promptSaved = true;
+    if (!request.current) return '';
+    final history = await getHistory(addToSystem);
+    if (!request.current) return '';
+
+    final completion = llama.GenerateChatCompletionRequest(
+      model: selectedModel,
+      messages: history,
+      keepAlive: _keepAlive,
+    );
+    await Future.any([
+      _readReply(request, completion, () {
+        if (!context.mounted) return;
+        final current = request.render(done: false);
+        onStream?.call(current, false);
+        setState(() {});
+      }),
+      request.stopped.future,
+    ]);
+    if (!request.current) return '';
+    final result = request.render(done: true);
+    if (result.isEmpty) throw const FormatException('Empty assistant reply');
+    await saveChat(id, _apply);
+    if (!request.current) return '';
+    answer = result;
+    heavyHaptic();
+
+    final firstTurn = newChat ||
+        (retry &&
+            history.where((m) => m.role == llama.MessageRole.user).length == 1);
+    if (firstTurn &&
+        (prefs!.getBool('generateTitles') ?? true) &&
+        store.summary(id)?.title == strings.newChatTitle) {
+      unawaited(
+        setTitleAi(getHistoryString(id)).then((_) {
+          if (context.mounted) setState(() {});
+        }),
+      );
+    }
+    return answer;
+  } catch (error) {
+    if (request.current) {
+      await _savePartialReply(request);
+      if (request.current) {
+        showError(strings.settingsHostInvalid(connectionErrorType(error)));
+      }
+    }
+    return '';
+  } finally {
+    if (_generation == request) {
+      request.close();
+      if (context.mounted) {
+        setState(() {});
+        onStream?.call(answer, true);
+      }
+    }
+  }
 }

@@ -9,6 +9,54 @@ class AppLocalizationsFa extends AppLocalizations {
   AppLocalizationsFa([String locale = 'fa']) : super(locale);
 
   @override
+  String get truncatePrompt => 'این پیام و همهٔ پیام‌های بعدی حذف شوند؟ این کار قابل بازگشت نیست.';
+
+  @override
+  String get copiedAnswer => 'پاسخ کپی شد';
+
+  @override
+  String get retryResponse => 'تلاش دوباره';
+
+  @override
+  String get stopResponse => 'توقف تولید پاسخ';
+
+  @override
+  String get searchChats => 'جستجوی گفتگوها';
+
+  @override
+  String get selectModel => 'انتخاب مدل';
+
+  @override
+  String get searchModels => 'جستجوی مدل‌ها';
+
+  @override
+  String get connectHost => 'اتصال به Ollama';
+
+  @override
+  String get connectHint => 'آدرس سرور Ollama را در تنظیمات وارد کنید.';
+
+  @override
+  String get readyHint => 'برای شروع گفتگو پیامی بفرستید.';
+
+  @override
+  String get reasoningLabel => 'استدلال';
+
+  @override
+  String get emptyResponse => 'پاسخ مدل خالی بود.';
+
+  @override
+  String get backupError => 'خواندن یا ذخیره نسخه پشتیبان ممکن نیست. فایل را بررسی کرده و دوباره تلاش کنید.';
+
+  @override
+  String get historyError => 'باز کردن این گفتگو ممکن نیست.';
+
+  @override
+  String get emptyModels => 'مدلی پیدا نشد';
+
+  @override
+  String get loadImage => 'بارگیری تصویر';
+
+  @override
   String get appTitle => 'Ollama';
 
   @override
@@ -380,7 +428,22 @@ class AppLocalizationsFa extends AppLocalizations {
   String get settingsVoiceTtsNotSupportedDescription => 'Text-to-speech services are not supported for the selected language. Select a different language in the language drawer to reenable them.\nOther services like voice recognition and AI thinking will still work as usual, but interaction might not be as fluent.';
 
   @override
-  String get settingsVoicePermissionNot => 'Permissions not granted';
+  String get voiceListen => 'شروع شنیدن';
+
+  @override
+  String get voiceListening => 'در حال شنیدن · برای ارسال ضربه بزنید';
+
+  @override
+  String get voiceThinking => 'در حال تولید پاسخ · برای توقف ضربه بزنید';
+
+  @override
+  String get voiceSpeaking => 'در حال خواندن · برای توقف ضربه بزنید';
+
+  @override
+  String get voiceOpenSettings => 'باز کردن تنظیمات سیستم';
+
+  @override
+  String get settingsVoicePermissionNot => 'دسترسی به میکروفون و تشخیص گفتار لازم است';
 
   @override
   String get settingsVoiceNotEnabled => 'Voice mode not enabled';

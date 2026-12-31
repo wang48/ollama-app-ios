@@ -6,8 +6,8 @@
 
 <p align="center">
   <a href="README.md"><strong>English</strong></a> /
-  <a href="README_zh.md"><strong>中文</strong></a> 
-<!-- </p> -->
+  <a href="README_zh.md"><strong>中文</strong></a>
+</p>
 <br/>
 
 
@@ -29,67 +29,37 @@ This project is an open-source project based on [Ollama App](https://github.com/
 [![Download on the App Store](https://developer.apple.com/assets/elements/badges/download-on-the-app-store.svg)](https://apps.apple.com/us/app/getoai/id6752573799)
 
 
-## Main characteristics
+## Connect to Ollama
 
-1. Support the inference process of printing inference models
+1. Start Ollama on a computer or server reachable from your iPhone. Install a chat model on that host.
+2. Tap **Connect to Ollama** and enter the server address, for example `http://192.168.1.100:11434`. On a physical phone, `localhost` points to the phone itself. Allow local network access when prompted.
+3. For an authenticated server, use the key button to add JSON headers such as `{"Authorization":"Bearer YOUR_TOKEN"}`. The app verifies `/api/tags` before saving. Re-enter credentials when changing hosts.
+4. Return to the chat and select a model at the top. Vision models can accept photos. Model downloads use storage on the Ollama server.
 
-2. Support generating dialogue titles that match the user's language
+Use a trusted HTTPS endpoint. The app checks certificates. For connection problems, check the hostname, certificate chain and device trust settings. Limit plain HTTP to trusted local testing. Headers are kept in app preferences and excluded from chat exports.
 
-3. Highlight active conversations
+## Chats and backups
 
-4. Fix permission issues on the iOS platform
+- Stream answers, expand reasoning, stop generation and retry interrupted replies. Remote Markdown images load on tap.
+- Search the sidebar by title or model. Unsent text drafts stay in memory when switching chats. Copy an answer without the reasoning, or long-press a text message to edit it. Double-tap a user message to remove it and all later messages. The app asks for confirmation by default.
+- Enable voice in Settings and grant microphone and speech recognition access when prompted. The voice settings screen can open iOS Settings if access was denied.
+- Export a JSON backup before importing. **Import replaces all current chats** after validating the file. Existing exports remain compatible. Store backups privately because they can contain messages, reasoning and images.
 
-5. Optimize the user experience
+## Development
 
+Use macOS, Xcode, an iOS simulator, CocoaPods and Flutter 3.29.0. Builds using the iOS 27 SDK target iOS 15 or later. Older SDKs keep the project's existing iOS 12 deployment setting.
 
-## Development Setup
+The initial dependency installation needs access to Pub, GitHub and CocoaPods. Run these commands from the repository root.
 
-### Prepare macOS Environment
+```sh
+flutter doctor
+flutter pub get
+flutter gen-l10n
+flutter analyze --no-pub
+flutter test --no-pub
+flutter build ios --simulator --debug --no-pub
+flutter devices
+flutter run -d <device-id>
+```
 
-- You must have a Mac + Xcode (because Apple requires iOS builds to be done on macOS).
-
-- Install Xcode (download from the App Store).
-
-- Install CocoaPods (iOS dependency manager):
-
-    ```bash
-    sudo gem install cocoapods
-    ```
-
-### Configure Flutter Environment
-
-- Install Flutter SDK on macOS.
-
-- Check your environment:
-
-    ```bash
-    flutter doctor
-    ```
-
-Ensure the following items show ✅:
-
-- iOS toolchain  
-- Xcode  
-- CocoaPods  
-
-### Run the iOS Project
-
-- Execute in the project root directory:
-
-    ```bash
-    flutter run
-    ```
-
-- Choose to run on **simulator** or **physical device**.
-
-## Known Issues
-
-> Due to differences in iOS permission mechanisms, for compatibility reasons, the following issues may not be fixed.
-
-- On first launch, you need to go to **Settings** -> **Host Address**, enter any domain, and save it. Only then will the network permission prompt appear. For example: `http://example.com:11434`
-
-- There is a delay in inference model output, causing the opening `<think>` tag to be missing, while the closing `</think>` tag will be output directly.
-
-- Microphone permission cannot be obtained.
-
-- Images for multimodal models are currently unavailable.
+The tests use mocked HTTP and platform APIs and run without an Ollama server. For physical devices, configure signing in `ios/Runner.xcworkspace`. Check local network permission, microphone access, audio playback, camera capture and file export on a real device before release.

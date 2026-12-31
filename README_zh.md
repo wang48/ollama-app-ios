@@ -7,8 +7,8 @@
 
 <p align="center">
   <a href="README.md"><strong>English</strong></a> /
-  <a href="README_zh.md"><strong>中文</strong></a> 
-<!-- </p> -->
+  <a href="README_zh.md"><strong>中文</strong></a>
+</p>
 <br/>
 
 
@@ -30,69 +30,37 @@
 [![下载应用](https://developer.apple.com/assets/elements/badges/download-on-the-app-store.svg)](https://apps.apple.com/cn/app/getoai/id6752573799)
 
 
-## 主要特性
+## 连接服务器
 
+1. 在电脑或服务器上启动 Ollama，准备至少一个聊天模型。确认 iPhone 可以访问该服务器。
+2. 在首页轻点「连接 Ollama」，填写主机地址，例如 `http://192.168.1.100:11434`。真机上的 `localhost` 指向手机本身。首次连接局域网时，请允许本地网络访问。
+3. 如需认证，轻点钥匙图标，填写 JSON 请求头，例如 `{"Authorization":"Bearer YOUR_TOKEN"}`。应用通过 `/api/tags` 验证主机，验证成功后才保存。更换主机需要重新配置请求头。
+4. 返回聊天页，从顶部选择模型。支持视觉的模型可添加照片。下载新模型会占用 **Ollama 主机** 的磁盘空间。
 
-1. 支持打印推理模型的推理过程
+建议使用受信任的 HTTPS 地址。应用会校验证书，无法连接时请检查域名、证书链和设备信任设置。HTTP 仅适合受信任的本地测试环境。请求头保存在应用偏好设置中，备份只包含聊天数据。
 
-2. 支持生成跟用户语言匹配的对话标题
+## 聊天与备份
 
-3. 突出显示活跃对话
+- 聊天支持流式输出、折叠思考过程和自动标题。生成时可以停止，断流后可重试。消息中的远程图片需要轻点才会加载。
+- 在侧栏按标题或模型名搜索。切换会话时，未发送的文字草稿保留在内存中。轻点「复制」只复制回答正文。长按文本消息可编辑，双击用户消息可移除它及之后的消息，默认会先要求确认。
+- 在「设置 → 语音」中启用语音，按提示允许麦克风和语音识别。若之前拒绝过权限，可通过设置页进入 iOS 系统设置。
+- 在「设置 → 导出」中保存 JSON 备份。备份包含消息、思考记录和图片，请妥善保管。**导入会覆盖全部现有聊天**，建议先导出。应用校验整份文件后再替换，兼容旧版导出格式。
 
-4. 修复 iOS 平台的权限问题
+## 本地开发
 
-5. 优化使用体验
+使用 macOS、Xcode、iOS 模拟器、CocoaPods 和 Flutter 3.29.0。使用 iOS 27 SDK 构建时，最低部署版本为 iOS 15。旧版 SDK 保留项目原有的 iOS 12 配置。
 
-## 开发启动
+首次安装依赖需要访问 Pub、GitHub 和 CocoaPods。请在项目根目录执行以下命令。
 
-### 准备 macOS 环境
+```sh
+flutter doctor
+flutter pub get
+flutter gen-l10n
+flutter analyze --no-pub
+flutter test --no-pub
+flutter build ios --simulator --debug --no-pub
+flutter devices
+flutter run -d <device-id>
+```
 
-- 必须有 Mac + Xcode（因为苹果规定 iOS 构建只能在 macOS 下完成）。
-
-- 安装 Xcode（App Store 下载）。
-
-- 安装 CocoaPods（iOS 依赖管理工具）：
-
-    ```bash
-    sudo gem install cocoapods
-    ```
-
-### 配置 Flutter 环境
-
-- 在 macOS 下安装 Flutter SDK。
-
-- 检查环境：
-
-    ```bash
-    flutter doctor
-    ```
-
-确保以下项目都显示 ✅：
-
-- iOS toolchain
-
-- Xcode
-
-- CocoaPods
-
-### 运行 iOS 项目
-
-- 在项目根目录执行：
-
-    ```bash
-    flutter run
-    ```
-
-- 选择使用模拟器或者真机运行
-
-## 已知问题
-
-> 由于 iOS 权限机制不同, 为了确兼容性, 以下问题可能不会被修复.
-
-- ~~第一次启动时需要在 **设置** -> **主机地址** 输入任意域名并保存, 此时才会弹出联网权限获取窗口, 例如 `http://example.com:11434`~~
-
-- ~~推理模型输出有延迟, 导致开头回复 `<think>` 标签丢失, 下半部分 `</think>` 标签会被直接输出~~
-
-- 语音权限无法获取
-
-- ~~多模态模型图片暂不可用~~
+测试使用模拟 HTTP 响应和平台接口，无需启动 Ollama。真机运行前，请在 `ios/Runner.xcworkspace` 配置自己的开发团队和签名。发布前请在真机验证首次联网、麦克风授权、语音播放、相机和文件保存。

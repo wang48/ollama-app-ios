@@ -9,6 +9,54 @@ class AppLocalizationsTr extends AppLocalizations {
   AppLocalizationsTr([String locale = 'tr']) : super(locale);
 
   @override
+  String get truncatePrompt => 'Bu mesaj ve sonraki tüm mesajlar silinsin mi? Bu işlem geri alınamaz.';
+
+  @override
+  String get copiedAnswer => 'Yanıt kopyalandı';
+
+  @override
+  String get retryResponse => 'Yanıtı yeniden oluştur';
+
+  @override
+  String get stopResponse => 'Oluşturmayı durdur';
+
+  @override
+  String get searchChats => 'Sohbetlerde ara';
+
+  @override
+  String get selectModel => 'Model seç';
+
+  @override
+  String get searchModels => 'Model ara';
+
+  @override
+  String get connectHost => 'Ollama’ya bağlan';
+
+  @override
+  String get connectHint => 'Ayarlara Ollama sunucusunun adresini girin.';
+
+  @override
+  String get readyHint => 'Sohbet başlatmak için mesaj gönderin.';
+
+  @override
+  String get reasoningLabel => 'Akıl yürütme';
+
+  @override
+  String get emptyResponse => 'Model boş bir yanıt döndürdü.';
+
+  @override
+  String get backupError => 'Yedek okunamadı veya kaydedilemedi. Dosyayı kontrol edip tekrar deneyin.';
+
+  @override
+  String get historyError => 'Sohbet açılamadı.';
+
+  @override
+  String get emptyModels => 'Model bulunamadı';
+
+  @override
+  String get loadImage => 'Görseli yükle';
+
+  @override
   String get appTitle => 'Ollama';
 
   @override
@@ -380,7 +428,22 @@ class AppLocalizationsTr extends AppLocalizations {
   String get settingsVoiceTtsNotSupportedDescription => 'Metinden sese hizmetleri seçilen dil için desteklenmiyor. Bunları yeniden etkinleştirmek için dil çekmecesinde farklı bir dil seçin.\nSes tanıma ve yapay zeka ile düşünme gibi diğer hizmetler her zamanki gibi çalışmaya devam eder, ancak etkileşim o kadar akıcı olmayabilir.';
 
   @override
-  String get settingsVoicePermissionNot => 'İzinler verilmedi';
+  String get voiceListen => 'Dinlemeyi başlat';
+
+  @override
+  String get voiceListening => 'Dinleniyor · Göndermek için dokunun';
+
+  @override
+  String get voiceThinking => 'Yanıt hazırlanıyor · Durdurmak için dokunun';
+
+  @override
+  String get voiceSpeaking => 'Seslendiriliyor · Durdurmak için dokunun';
+
+  @override
+  String get voiceOpenSettings => 'Sistem ayarlarını aç';
+
+  @override
+  String get settingsVoicePermissionNot => 'Mikrofon ve konuşma tanıma izni gerekiyor';
 
   @override
   String get settingsVoiceNotEnabled => 'Ses modu etkin değil';

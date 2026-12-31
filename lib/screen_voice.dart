@@ -1,18 +1,18 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
-import 'package:ollama_app/worker/clients.dart';
-
-import 'package:speech_to_text/speech_to_text.dart' as stt;
+import 'package:http/http.dart' as http;
 import 'package:ollama_dart/ollama_dart.dart' as llama;
-import 'package:datetime_loop/datetime_loop.dart';
 
-import 'package:ollama_app/l10n/gen/app_localizations.dart';
-
-import 'main.dart';
-import 'worker/sender.dart';
-import 'worker/haptic.dart';
-import 'worker/setter.dart';
-import 'worker/theme.dart';
+import 'l10n/gen/app_localizations.dart';
+import 'main.dart' show model, prefs;
 import 'settings/voice.dart';
+import 'worker/clients.dart';
+import 'worker/haptic.dart';
+import 'worker/reasoning.dart';
+import 'worker/sender.dart';
+import 'worker/theme.dart';
+import 'worker/voice.dart';
 
 class ScreenVoice extends StatefulWidget {
   const ScreenVoice({super.key});
@@ -21,382 +21,359 @@ class ScreenVoice extends StatefulWidget {
   State<ScreenVoice> createState() => _ScreenVoiceState();
 }
 
-class _ScreenVoiceState extends State<ScreenVoice> {
-  Iterable<String> languageOptionIds = [];
-  Iterable<String> languageOptions = [];
+enum _Phase { idle, preparing, listening, generating, speaking }
 
-  bool speaking = false;
-  bool aiThinking = false;
+class _ScreenVoiceState extends State<ScreenVoice> with WidgetsBindingObserver {
+  final _scroll = ScrollController();
+  _Phase _phase = _Phase.idle;
+  int _session = 0;
+  VoiceCapture? _capture;
+  http.Client? _punctuation;
+  Completer<bool>? _playback;
+  String _text = '';
+  String _reply = '';
 
-  bool sttDone = true;
-  String text = "";
-  String aiText = "";
-
-  bool intendedStop = false;
-
-  void process() async {
-    setState(() {
-      speaking = true;
-      sttDone = false;
-    });
-    var textOldOld = text;
-    var textOld = "";
-    text = "";
-
-    speech.listen(
-        localeId: (prefs!.getString("voiceLanguage") ?? "en-US"),
-        listenOptions:
-            stt.SpeechListenOptions(listenMode: stt.ListenMode.dictation),
-        onResult: (result) {
-          lightHaptic();
-          if (!speaking) return;
-          setState(() {
-            sttDone = result.finalResult;
-            text = result.recognizedWords;
-          });
-        },
-        pauseFor: const Duration(seconds: 3));
-
-    DateTime start = DateTime.now();
-    bool timeout = false;
-    await Future.doWhile(() =>
-        Future.delayed(const Duration(milliseconds: 1)).then((_) {
-          if (textOld != text) {
-            start = DateTime.now();
-          }
-          timeout =
-              (DateTime.now().difference(start) >= const Duration(seconds: 3));
-          textOld = text;
-          return !sttDone && speaking && !timeout;
-        }));
-    if (!sttDone || timeout) {
-      sttDone = true;
-      speech.stop();
-      if (timeout) {
-        text = textOldOld;
-        try {
-          setState(() {});
-        } catch (_) {}
-      }
-      if (!intendedStop) {
-        speaking = false;
-        try {
-          setState(() {});
-        } catch (_) {}
-        return;
-      } else {
-        intendedStop = false;
-        try {
-          setState(() {});
-        } catch (_) {}
-      }
-    }
-
-    if (text.isEmpty) {
-      setState(() {
-        speaking = false;
-      });
-      return;
-    }
-
-    aiText = "";
-    heavyHaptic();
-
-    aiThinking = true;
-    try {
-      if (prefs!.getBool("aiPunctuation") ?? true) {
-        final generated = await ollamaClient
-            .generateCompletion(
-              request: llama.GenerateCompletionRequest(
-                  model: model!,
-                  prompt:
-                      "Add punctuation and syntax to the following sentence. You must not change order of words or a word in itself! You must not add any word or phrase or remove one! Do not change between formal and personal form, keep the original one!\n\n$text",
-                  keepAlive: int.parse(prefs!.getString("keepAlive") ?? "300")),
-            )
-            .timeout(Duration(
-                seconds: (10.0 * (prefs!.getDouble("timeoutMultiplier") ?? 1.0))
-                    .round()));
-        setState(() {
-          text = generated.response!;
-        });
-      }
-    } catch (_) {}
-
-    // ignore: use_build_context_synchronously
-    send(text, context, setState, onStream: (currentText, done) async {
-      setState(() {
-        aiText = currentText;
-        lightHaptic();
-        updateScrollState();
-      });
-      if (done) {
-        aiThinking = false;
-        heavyHaptic();
-
-        if (currentText.isEmpty) {
-          text = "";
-          speaking = false;
-          try {
-            setState(() {});
-          } catch (_) {}
-          return;
-        }
-
-        if ((await voice.getLanguages as List).contains(
-            (prefs!.getString("voiceLanguage") ?? "en_US")
-                .replaceAll("_", "-"))) {
-          voice.setLanguage((prefs!.getString("voiceLanguage") ?? "en_US")
-              .replaceAll("_", "-"));
-          voice.setSpeechRate(0.6);
-          voice.setCompletionHandler(() async {
-            speaking = false;
-            try {
-              setState(() {});
-            } catch (_) {}
-            process();
-          });
-          var tmp = aiText;
-          tmp.replaceAll("-", ".");
-          tmp.replaceAll("*", ".");
-
-          voice.speak(tmp);
-        }
-      }
-    },
-        addToSystem: (prefs!.getBool("voiceLimitLanguage") ?? true)
-            ? "You must write in the following language: ${prefs!.getString("voiceLanguage") ?? "en_US"}!"
-            : null);
-  }
-
-  final ScrollController scrollController = ScrollController();
-  bool atScrollEnd = false;
-
-  void updateScrollState() {
-    setState(() {
-      atScrollEnd = scrollController.position.extentAfter < 8.0;
-    });
-  }
+  bool _current(int session) => mounted && session == _session;
 
   @override
   void initState() {
     super.initState();
-
-    scrollController.addListener(() {
-      updateScrollState();
+    WidgetsBinding.instance.addObserver(this);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && ModalRoute.of(context)?.isCurrent == true) _start();
     });
+  }
 
-    void load() async {
-      var tmp = await speech.locales();
-      languageOptionIds = tmp.map((e) => e.localeId);
-      languageOptions = tmp.map((e) => e.name);
-      setState(() {});
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state != AppLifecycleState.resumed) _stop();
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _stop(rebuild: false);
+    _scroll.dispose();
+    super.dispose();
+  }
+
+  void _stop({bool rebuild = true}) {
+    if (_phase == _Phase.idle) return;
+    _session++;
+    _capture?.cancel();
+    _capture = null;
+    _punctuation?.close();
+    _punctuation = null;
+    if (_phase == _Phase.generating && isGenerating) cancelGeneration();
+    if (_phase == _Phase.speaking) {
+      _endPlayback(false);
+      unawaited(_stopSpeaking());
     }
+    _phase = _Phase.idle;
+    if (rebuild && mounted) setState(() {});
+  }
 
-    load();
-
-    void loadProcess() async {
-      await Future.delayed(const Duration(milliseconds: 500));
-      process();
+  Future<void> _stopSpeaking() async {
+    try {
+      await synthesizer.stop();
+    } on Exception {
+      // The audio session may already have been interrupted by iOS.
     }
+  }
 
-    loadProcess();
+  Future<void> _settings() async {
+    _stop();
+    await Navigator.push<void>(
+      context,
+      MaterialPageRoute(builder: (_) => const ScreenSettingsVoice()),
+    );
+    if (mounted && !(prefs!.getBool('voiceModeEnabled') ?? false)) {
+      Navigator.pop(context);
+    }
+  }
+
+  void _showMessage(String message) {
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(message), showCloseIcon: true));
+  }
+
+  Future<String> _punctuate(String words) async {
+    final selectedModel = model;
+    if (selectedModel == null || !(prefs!.getBool('aiPunctuation') ?? true)) {
+      return words;
+    }
+    final client = http.Client();
+    _punctuation = client;
+    try {
+      final response = await createOllamaClient(client: client)
+          .generateCompletion(
+            request: llama.GenerateCompletionRequest(
+              model: selectedModel,
+              prompt: 'Add punctuation to the following text. Return only the '
+                  'punctuated text, preserving all words and their order.\n\n$words',
+              keepAlive:
+                  int.tryParse(prefs!.getString('keepAlive') ?? '') ?? 300,
+            ),
+          )
+          .timeout(
+            Duration(
+              seconds:
+                  (10 * (prefs!.getDouble('timeoutMultiplier') ?? 1)).round(),
+            ),
+          );
+      final answer = parseRawAssistantText(response.response ?? '').answer;
+      return punctuatedTranscript(words, answer);
+    } on Exception {
+      // Punctuation is optional. Keep the original transcript on failure.
+      return words;
+    } finally {
+      client.close();
+      if (_punctuation == client) _punctuation = null;
+    }
+  }
+
+  void _updateReply(String text) {
+    if (_reply == text) return;
+    final follow = !_scroll.hasClients || _scroll.position.extentAfter < 8;
+    setState(() => _reply = text);
+    if (follow) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && _scroll.hasClients) {
+          _scroll.jumpTo(_scroll.position.maxScrollExtent);
+        }
+      });
+    }
+  }
+
+  void _endPlayback(bool completed) {
+    final playback = _playback;
+    if (playback == null) return;
+    _playback = null;
+    synthesizer.completionHandler = null;
+    synthesizer.errorHandler = null;
+    synthesizer.cancelHandler = null;
+    playback.complete(completed);
+  }
+
+  Future<bool> _speak(int session, String language, String answer) async {
+    setState(() => _phase = _Phase.speaking);
+    if (await synthesizer.setLanguage(language) == 0) return false;
+    if (!_current(session)) return false;
+    await synthesizer.setSpeechRate(0.6);
+    if (!_current(session)) return false;
+
+    // The iOS plugin does not resolve awaitSpeakCompletion when cancelled.
+    final playback = Completer<bool>();
+    _playback = playback;
+    synthesizer.setCompletionHandler(() => _endPlayback(true));
+    synthesizer.setCancelHandler(() => _endPlayback(false));
+    synthesizer.setErrorHandler((_) => _endPlayback(false));
+    try {
+      final spoken = answer.replaceAll(RegExp(r'[*_`]'), '').trim();
+      if (spoken.isEmpty || await synthesizer.speak(spoken) == 0) return false;
+      return await playback.future;
+    } finally {
+      if (_playback == playback) _endPlayback(false);
+    }
+  }
+
+  Future<void> _start() async {
+    if (_phase != _Phase.idle) return;
+    final session = ++_session;
+    final strings = AppLocalizations.of(context)!;
+    setState(() => _phase = _Phase.preparing);
+    try {
+      final access = await prepareVoice();
+      if (!_current(session)) return;
+      if (access != VoiceAccess.ready) {
+        _showMessage(
+          access == VoiceAccess.unavailable
+              ? strings.settingsVoiceNotSupported
+              : strings.settingsVoicePermissionNot,
+        );
+        return;
+      }
+
+      final locales = await voiceLocales(prefs!.getString('voiceLanguage'));
+      final language = locales.selected?.localeId;
+      if (!_current(session)) return;
+      if (language == null) {
+        _showMessage(strings.settingsVoiceNotSupported);
+        return;
+      }
+      final spoken = matchVoiceLocale(language, await spokenLanguages());
+
+      while (_current(session)) {
+        final capture = VoiceCapture();
+        _capture = capture;
+        setState(() => _phase = _Phase.listening);
+        final words = await capture.listen(language, (words) {
+          if (_current(session)) setState(() => _text = words);
+        });
+        if (!_current(session) || words.isEmpty) return;
+        _capture = null;
+        heavyHaptic();
+        setState(() {
+          _phase = _Phase.generating;
+          _reply = '';
+        });
+        final message = await _punctuate(words);
+        if (!mounted || !_current(session)) return;
+        setState(() => _text = message);
+        final answer = await send(
+          message,
+          context,
+          (VoidCallback update) {
+            if (_current(session)) setState(update);
+          },
+          onStream: (current, done) {
+            if (_current(session)) _updateReply(current);
+          },
+          addToSystem: (prefs!.getBool('voiceLimitLanguage') ?? true)
+              ? 'You must write in the following language: $language!'
+              : null,
+        );
+        if (!_current(session) || answer.trim().isEmpty) return;
+        _updateReply(answer);
+        if (spoken == null) {
+          _showMessage(strings.settingsVoiceTtsNotSupported);
+          return;
+        }
+        if (!await _speak(session, spoken, answer)) return;
+      }
+    } on Exception {
+      if (_current(session)) _showMessage(strings.settingsVoiceNotSupported);
+    } finally {
+      if (_current(session)) _stop();
+    }
+  }
+
+  void _tap() {
+    selectionHaptic();
+    switch (_phase) {
+      case _Phase.idle:
+        _start();
+      case _Phase.listening:
+        _capture?.finish();
+      case _Phase.preparing:
+      case _Phase.generating:
+      case _Phase.speaking:
+        _stop();
+    }
   }
 
   @override
   Widget build(BuildContext context) {
+    final strings = AppLocalizations.of(context)!;
+    final (icon, label) = switch (_phase) {
+      _Phase.idle => (Icons.mic_none_rounded, strings.voiceListen),
+      _Phase.preparing => (
+          Icons.hourglass_top_rounded,
+          strings.settingsVoicePermissionLoading,
+        ),
+      _Phase.listening => (Icons.mic_rounded, strings.voiceListening),
+      _Phase.generating => (Icons.stop_rounded, strings.voiceThinking),
+      _Phase.speaking => (Icons.volume_up_rounded, strings.voiceSpeaking),
+    };
+    final theme = themeDark();
+    final colors = theme.colorScheme;
     return Theme(
-        data: themeDark(),
-        child: PopScope(
-            canPop: !aiThinking,
-            onPopInvokedWithResult: (didPop, result) {
-              if (!didPop) return;
-              speaking = false;
-              voice.stop();
-              if (chatUuid != null) {
-                loadChat(chatUuid!, setGlobalState!);
-              }
-              settingsOpen = false;
-              logoVisible = true;
-            },
-            child: Scaffold(
-                appBar: AppBar(
-                    scrolledUnderElevation: 0.0,
-                    leading: IconButton(
-                        enableFeedback: false,
-                        onPressed: () {
-                          Navigator.of(context).pop();
-                        },
-                        icon: const Icon(Icons.close_rounded,
-                            color: Colors.grey)),
-                    title: Row(
-                      mainAxisSize: MainAxisSize.max,
+      data: theme,
+      child: PopScope(
+        onPopInvokedWithResult: (didPop, result) {
+          if (didPop) _stop(rebuild: false);
+        },
+        child: Scaffold(
+          appBar: AppBar(
+            leading: const CloseButton(),
+            title: Text(
+              model ?? strings.noSelectedModel,
+              overflow: TextOverflow.ellipsis,
+              style: theme.textTheme.titleMedium,
+            ),
+            centerTitle: true,
+            actions: [
+              IconButton(
+                onPressed: _settings,
+                tooltip: strings.optionSettings,
+                icon: const Icon(Icons.settings_rounded),
+              ),
+            ],
+          ),
+          body: SafeArea(
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 24),
+              child: Column(
+                children: [
+                  Expanded(
+                    child: Center(
+                      child: SingleChildScrollView(
+                        child: Text(
+                          _text,
+                          textAlign: TextAlign.center,
+                          style: theme.textTheme.titleMedium?.copyWith(
+                            color: colors.onSurfaceVariant,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                  Flexible(
+                    flex: 2,
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
                       children: [
-                        Expanded(
-                            child: Text(
-                                (model ??
-                                        AppLocalizations.of(context)!
-                                            .noSelectedModel)
-                                    .split(":")[0],
-                                textAlign: TextAlign.center,
-                                overflow: TextOverflow.fade,
-                                style: const TextStyle(
-                                    fontFamily: "monospace", fontSize: 16))),
+                        Flexible(
+                          child: FittedBox(
+                            fit: BoxFit.scaleDown,
+                            child: IconButton.filled(
+                              onPressed: _tap,
+                              tooltip: label,
+                              iconSize: 48,
+                              padding: const EdgeInsets.all(32),
+                              icon: AnimatedSwitcher(
+                                duration: const Duration(milliseconds: 180),
+                                child: Icon(icon, key: ValueKey(_phase)),
+                              ),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(height: 12),
+                        ExcludeSemantics(
+                          child: Text(
+                            label,
+                            textAlign: TextAlign.center,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
                       ],
                     ),
-                    actions: [
-                      IconButton(
-                          enableFeedback: false,
-                          onPressed: () {
-                            speaking = false;
-                            settingsOpen = false;
-                            logoVisible = true;
-                            Navigator.of(context).pushReplacement(
-                                MaterialPageRoute(
-                                    builder: (context) =>
-                                        const ScreenSettingsVoice()));
-                          },
-                          icon: const Icon(
-                            Icons.settings_rounded,
-                            color: Colors.grey,
-                          ))
-                    ]),
-                body: SafeArea(
-                  child: Column(mainAxisSize: MainAxisSize.max, children: [
-                    Expanded(
-                      child: Column(mainAxisSize: MainAxisSize.max, children: [
-                        Expanded(
-                            child: Padding(
-                          padding: const EdgeInsets.only(left: 16, right: 16),
-                          child: Center(
-                              child: Text(text,
-                                  textAlign: TextAlign.center,
-                                  overflow: TextOverflow.fade,
-                                  style: const TextStyle(
-                                      color: Colors.grey,
-                                      fontFamily: "monospace"))),
-                        ))
-                      ]),
+                  ),
+                  Expanded(
+                    flex: 2,
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 24),
+                      child: Scrollbar(
+                        controller: _scroll,
+                        child: SingleChildScrollView(
+                          controller: _scroll,
+                          child: Text(
+                            _reply,
+                            textAlign: TextAlign.center,
+                            style: theme.textTheme.bodyLarge,
+                          ),
+                        ),
+                      ),
                     ),
-                    Expanded(
-                        child: Center(
-                            child: DateTimeLoopBuilder(
-                                timeUnit: TimeUnit.seconds,
-                                builder: (context, dateTime, child) {
-                                  return SizedBox(
-                                    height: 96,
-                                    width: 96,
-                                    child: AnimatedScale(
-                                        scale: speaking
-                                            ? aiThinking
-                                                ? (dateTime.second).isEven
-                                                    ? 2.4
-                                                    : 2
-                                                : 2
-                                            : dateTime.second
-                                                    .toString()
-                                                    .endsWith("1")
-                                                ? 1.6
-                                                : 1.4,
-                                        duration: aiThinking
-                                            ? const Duration(seconds: 1)
-                                            : const Duration(milliseconds: 200),
-                                        curve: Curves.easeInOut,
-                                        child: InkWell(
-                                            borderRadius:
-                                                BorderRadius.circular(48),
-                                            onTap: () {
-                                              if (speaking && !aiThinking) {
-                                                intendedStop = true;
-                                                speaking = false;
-                                                voice.stop();
-                                                return;
-                                              }
-                                              process();
-                                            },
-                                            child: CircleAvatar(
-                                                backgroundColor: themeDark()
-                                                    .colorScheme
-                                                    .primary
-                                                    .withAlpha(
-                                                        !speaking ? 200 : 255),
-                                                child: AnimatedSwitcher(
-                                                    duration: const Duration(
-                                                        milliseconds: 200),
-                                                    child: speaking
-                                                        ? aiThinking
-                                                            ? Icon(Icons.auto_awesome_rounded,
-                                                                color: themeDark()
-                                                                    .colorScheme
-                                                                    .secondary,
-                                                                key: const ValueKey(
-                                                                    "aiThinking"))
-                                                            : sttDone
-                                                                ? Icon(Icons.volume_up_rounded,
-                                                                    color: themeDark()
-                                                                        .colorScheme
-                                                                        .secondary,
-                                                                    key: const ValueKey(
-                                                                        "tts"))
-                                                                : Icon(Icons.mic_rounded,
-                                                                    color: themeDark()
-                                                                        .colorScheme
-                                                                        .secondary,
-                                                                    key: const ValueKey("stt"))
-                                                        : null)))),
-                                  );
-                                }))),
-                    Expanded(
-                      child: Column(mainAxisSize: MainAxisSize.max, children: [
-                        Expanded(
-                            child: Stack(
-                          children: [
-                            ShaderMask(
-                                shaderCallback: (Rect bounds) {
-                                  return LinearGradient(
-                                    begin: Alignment.bottomCenter,
-                                    end: Alignment.topCenter,
-                                    colors: const [
-                                      Colors.transparent,
-                                      Colors.black
-                                    ],
-                                    stops: [0.0, atScrollEnd ? 0.0 : 0.1],
-                                  ).createShader(bounds);
-                                },
-                                blendMode: BlendMode.dstIn,
-                                child: SingleChildScrollView(
-                                    controller: scrollController,
-                                    child: Padding(
-                                        padding: const EdgeInsets.only(
-                                            left: 16, right: 16),
-                                        child: Center(
-                                            child: Text(aiText,
-                                                textAlign: TextAlign.center,
-                                                overflow: TextOverflow.fade,
-                                                style: const TextStyle(
-                                                    fontFamily:
-                                                        "monospace")))))),
-                            if (!atScrollEnd)
-                              Positioned(
-                                right: 0,
-                                bottom: 0,
-                                child: IconButton(
-                                    icon: const Icon(
-                                        Icons.arrow_downward_rounded,
-                                        color: Colors.grey),
-                                    onPressed: () {
-                                      scrollController.animateTo(
-                                          scrollController
-                                              .position.maxScrollExtent,
-                                          duration:
-                                              const Duration(milliseconds: 500),
-                                          curve: Curves.easeInOut);
-                                    }),
-                              )
-                          ],
-                        ))
-                      ]),
-                    )
-                  ]),
-                ))));
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
   }
 }

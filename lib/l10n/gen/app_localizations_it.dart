@@ -9,6 +9,54 @@ class AppLocalizationsIt extends AppLocalizations {
   AppLocalizationsIt([String locale = 'it']) : super(locale);
 
   @override
+  String get truncatePrompt => 'Eliminare questo messaggio e tutti quelli successivi? L’operazione è irreversibile.';
+
+  @override
+  String get copiedAnswer => 'Risposta copiata';
+
+  @override
+  String get retryResponse => 'Riprova la risposta';
+
+  @override
+  String get stopResponse => 'Interrompi generazione';
+
+  @override
+  String get searchChats => 'Cerca conversazioni';
+
+  @override
+  String get selectModel => 'Scegli un modello';
+
+  @override
+  String get searchModels => 'Cerca modelli';
+
+  @override
+  String get connectHost => 'Connetti a Ollama';
+
+  @override
+  String get connectHint => 'Inserisci l’indirizzo del server Ollama nelle impostazioni.';
+
+  @override
+  String get readyHint => 'Invia un messaggio per iniziare una conversazione.';
+
+  @override
+  String get reasoningLabel => 'Ragionamento';
+
+  @override
+  String get emptyResponse => 'Il modello ha restituito una risposta vuota.';
+
+  @override
+  String get backupError => 'Impossibile leggere o salvare il backup. Controlla il file e riprova.';
+
+  @override
+  String get historyError => 'Impossibile aprire la conversazione.';
+
+  @override
+  String get emptyModels => 'Nessun modello trovato';
+
+  @override
+  String get loadImage => 'Carica immagine';
+
+  @override
   String get appTitle => 'Ollama';
 
   @override
@@ -380,7 +428,22 @@ class AppLocalizationsIt extends AppLocalizations {
   String get settingsVoiceTtsNotSupportedDescription => 'I servizi di text-to-speech non sono supportati per la lingua selezionata. Seleziona una lingua diversa nel menu a discesa delle lingue per riattivarli.\nAltri servizi come il riconoscimento vocale e il pensiero dell\'IA funzioneranno comunque normalmente, ma l\'interazione potrebbe non essere fluida.';
 
   @override
-  String get settingsVoicePermissionNot => 'Permessi non concessi';
+  String get voiceListen => 'Avvia ascolto';
+
+  @override
+  String get voiceListening => 'In ascolto · Tocca per inviare';
+
+  @override
+  String get voiceThinking => 'Generazione in corso · Tocca per interrompere';
+
+  @override
+  String get voiceSpeaking => 'Lettura in corso · Tocca per interrompere';
+
+  @override
+  String get voiceOpenSettings => 'Apri impostazioni di sistema';
+
+  @override
+  String get settingsVoicePermissionNot => 'È necessario autorizzare il microfono e il riconoscimento vocale';
 
   @override
   String get settingsVoiceNotEnabled => 'Modalità vocale non abilitata';

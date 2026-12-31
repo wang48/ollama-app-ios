@@ -1,5 +1,4 @@
-# Uncomment this line to define a global platform for your project
-# platform :ios, '12.0'
+platform :ios, '12.0'
 
 # CocoaPods analytics sends network stats synchronously affecting flutter build latency.
 ENV['COCOAPODS_DISABLE_STATS'] = 'true'
@@ -39,5 +38,24 @@ end
 post_install do |installer|
   installer.pods_project.targets.each do |target|
     flutter_additional_ios_build_settings(target)
+    target.build_configurations.each do |config|
+      # SDK 27 rejects deployment targets below 15. Match Runner while
+      # keeping the existing deployment target for older SDKs.
+      if target.deployment_target.to_i < 15
+        config.build_settings['IPHONEOS_DEPLOYMENT_TARGET[sdk=iphoneos27.*]'] = '15.0'
+        config.build_settings['IPHONEOS_DEPLOYMENT_TARGET[sdk=iphonesimulator27.*]'] = '15.0'
+      end
+      flags = case target.name
+              when 'permission_handler_apple'
+                ['PERMISSION_MICROPHONE=1', 'PERMISSION_SPEECH_RECOGNIZER=1']
+              when 'file_picker'
+                # Avoid a runtime class name collision with OSAnalytics on iOS.
+                ['FileUtils=OllamaFilePickerUtils']
+              else
+                next
+              end
+      definitions = Array(config.build_settings['GCC_PREPROCESSOR_DEFINITIONS'])
+      config.build_settings['GCC_PREPROCESSOR_DEFINITIONS'] = definitions | ['$(inherited)'] | flags
+    end
   end
 end

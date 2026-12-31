@@ -1,4 +1,20 @@
 {
+    "truncatePrompt": "Delete this message and all later messages? This cannot be undone.",
+    "copiedAnswer": "Answer copied",
+    "retryResponse": "Retry response",
+    "stopResponse": "Stop generating",
+    "searchChats": "Search conversations",
+    "selectModel": "Select a model",
+    "searchModels": "Search models",
+    "connectHost": "Connect to Ollama",
+    "connectHint": "Enter the address of your Ollama server in Settings.",
+    "readyHint": "Send a message to start a conversation.",
+    "reasoningLabel": "Reasoning",
+    "emptyResponse": "The model returned an empty response.",
+    "backupError": "Could not read or save the backup. Check the file and try again.",
+    "historyError": "Could not open this conversation.",
+    "emptyModels": "No models found",
+    "loadImage": "Load image",
     "@@locale": "en",
     "appTitle": "Ollama",
     "@appTitle": {
@@ -35,7 +51,7 @@
         "description": "First tip displayed in the sidebar",
         "context": "Visible in the sidebar"
     },
-    "tip1": "Delete messages by double tapping on them",
+    "tip1": "Double-tap a user message to remove it and all later messages.",
     "@tip1": {
         "description": "Second tip displayed in the sidebar",
         "context": "Visible in the sidebar"
@@ -393,7 +409,7 @@
         "description": "Text displayed when the host is being checked",
         "context": "Visible in the settings view"
     },
-    "settingsHostInvalid": "Issue: {type, select, url{Invalid URL} host{Invalid Host} timeout{Request Failed. Server issues} ratelimit{Too many requests} other{Request Failed}}",
+    "settingsHostInvalid": "Issue: {type, select, url{Invalid URL} host{Invalid Host} timeout{Request timed out} auth{Check your authentication details} ratelimit{Too many requests} other{Request Failed}}",
     "@settingsHostInvalid": {
         "description": "Text displayed when the host is invalid",
         "context": "Visible in the settings view",
@@ -409,7 +425,7 @@
         "description": "Text displayed as description for host header input",
         "context": "Visible in the settings view"
     },
-    "settingsHostHeaderInvalid": "The entered text isn't a valid header JSON object",
+    "settingsHostHeaderInvalid": "Enter a JSON object with string header names and values",
     "@settingsHostHeaderInvalid": {
         "description": "Text displayed when the host header is invalid",
         "context": "Visible in the settings view"
@@ -606,7 +622,12 @@
         "description": "Description of the text-to-speech not supported message",
         "context": "Visible in the settings view"
     },
-    "settingsVoicePermissionNot": "Permissions not granted",
+    "voiceListen": "Start listening",
+    "voiceListening": "Listening · Tap to send",
+    "voiceThinking": "Generating · Tap to stop",
+    "voiceSpeaking": "Speaking · Tap to stop",
+    "voiceOpenSettings": "Open system settings",
+    "settingsVoicePermissionNot": "Microphone and speech recognition access required",
     "@settingsVoicePermissionNot": {
         "description": "Text displayed when voice permissions are not granted",
         "context": "Visible in the settings view"
@@ -661,12 +682,12 @@
         "description": "Title of the import dialog",
         "context": "Visible in the settings view"
     },
-    "settingsImportChatsDescription": "The following step will import the chats from the selected file. This will overwrite all currently available chats.\nDo you want to continue?",
+    "settingsImportChatsDescription": "Importing this file will replace all current chats. Continue?",
     "@settingsImportChatsDescription": {
         "description": "Description of the import dialog",
         "context": "Visible in the settings view"
     },
-    "settingsImportChatsImport": "Import and Erase",
+    "settingsImportChatsImport": "Replace chats",
     "@settingsImportChatsImport": {
         "description": "Text displayed for import button, should be capitalized",
         "context": "Visible in the settings view"
@@ -681,12 +702,12 @@
         "description": "Text displayed when chats are imported successfully",
         "context": "Visible in the settings view"
     },
-    "settingsExportInfo": "This options allows you to export and import your chat history. This can be useful if you want to transfer your chat history to another device or backup your chat history",
+    "settingsExportInfo": "Export chats as JSON to back them up or move them to another device.",
     "@settingsExportInfo": {
         "description": "Information displayed for export and import options",
         "context": "Visible in the settings view"
     },
-    "settingsExportWarning": "Multiple chat histories won't be merged! You'll loose your current chat history if you import a new one",
+    "settingsExportWarning": "Importing replaces all current chats. Export a backup first.",
     "@settingsExportWarning": {
         "description": "Warning displayed for export and import options",
         "context": "Visible in the settings view"

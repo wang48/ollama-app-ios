@@ -44,55 +44,124 @@ class ReasoningPayload {
   }
 }
 
-ReasoningPayload parseRawAssistantText(String rawText) {
-  final lower = rawText.toLowerCase();
-  final thinkStart = lower.indexOf("<think>");
-  if (thinkStart == -1) {
+final _openTag = RegExp('<think>', caseSensitive: false);
+final _closeTag = RegExp('</think>', caseSensitive: false);
+final _reasoningComment = RegExp(r'<!--reasoning:([A-Za-z0-9+/=]+)-->');
+
+// A stream can split either tag across chunks. Hide only a possible tag suffix
+// while waiting for the next chunk. A final answer may legitimately end in <.
+String _withoutPartialTag(String text) {
+  final offset = text.lastIndexOf('<');
+  if (offset < 0 || text.length - offset >= 8) return text;
+  final suffix = text.substring(offset).toLowerCase();
+  return ('<think>'.startsWith(suffix) && suffix != '<think>') ||
+          '</think>'.startsWith(suffix)
+      ? text.substring(0, offset)
+      : text;
+}
+
+ReasoningPayload parseRawAssistantText(
+  String rawText, {
+  bool streaming = false,
+}) {
+  final text = streaming ? _withoutPartialTag(rawText) : rawText;
+  final start = _openTag.firstMatch(text);
+  if (start == null) {
     return ReasoningPayload(
-        reasoning: "", answer: rawText.trim(), thinkClosed: false);
+      reasoning: '',
+      answer: text.trim(),
+      thinkClosed: false,
+    );
   }
 
-  final thinkEnd = lower.indexOf("</think>", thinkStart + 7);
-  final before = rawText.substring(0, thinkStart).trim();
-
-  if (thinkEnd == -1) {
-    final reasoning = rawText.substring(thinkStart + 7).trim();
+  final end = text.indexOf(_closeTag, start.end);
+  final before = text.substring(0, start.start).trim();
+  if (end == -1) {
     return ReasoningPayload(
-      reasoning: reasoning,
+      reasoning: text.substring(start.end).trim(),
       answer: before,
       thinkClosed: false,
     );
   }
 
-  final reasoning = rawText.substring(thinkStart + 7, thinkEnd).trimRight();
-  final after = rawText.substring(thinkEnd + 8).trimLeft();
-  final combinedAnswer = [before, after]
-      .where((element) => element.trim().isNotEmpty)
-      .join(before.isNotEmpty && after.isNotEmpty ? "\n\n" : "");
+  final after = text.substring(end + '</think>'.length).trim();
   return ReasoningPayload(
-    reasoning: reasoning,
-    answer: combinedAnswer.trim(),
+    reasoning: text.substring(start.end, end).trim(),
+    answer: [before, after].where((part) => part.isNotEmpty).join('\n\n'),
     thinkClosed: true,
   );
 }
 
-String encodeReasoningComment(ReasoningPayload payload) {
-  final encoded = base64.encode(utf8.encode(jsonEncode(payload.toJson())));
-  return "<!--reasoning:$encoded-->";
+/// Merge Ollama's native thinking field and older inline tags. Parse once per
+/// rendered update, not per network chunk, and never fall back to the unparsed
+/// response while the model is still thinking.
+class ReplyBuffer {
+  final _content = StringBuffer();
+  final _thinking = StringBuffer();
+  final _elapsed = Stopwatch()..start();
+  int? _thinkingEndedAt;
+
+  void add(String content, {String? thinking}) {
+    if (thinking != null && thinking.isNotEmpty) _thinking.write(thinking);
+    if (_thinking.isNotEmpty && content.trim().isNotEmpty) {
+      _thinkingEndedAt ??= _elapsed.elapsedMilliseconds;
+    }
+    _content.write(content);
+  }
+
+  ReasoningPayload snapshot({required bool done}) {
+    final inline = parseRawAssistantText(_content.toString(), streaming: !done);
+    final reasoning = inline.reasoning.isNotEmpty
+        ? inline.reasoning
+        : _thinking.toString().trim();
+    if (reasoning.isEmpty) return inline;
+    final closed = done || inline.thinkClosed || _thinkingEndedAt != null;
+    if (closed) _thinkingEndedAt ??= _elapsed.elapsedMilliseconds;
+    return inline.copyWith(
+      reasoning: reasoning,
+      thinkClosed: closed,
+      durationMs: _thinkingEndedAt,
+    );
+  }
 }
 
-ReasoningPayload? decodeReasoningComment(String text) {
-  final regex = RegExp(r'<!--reasoning:([A-Za-z0-9+/=]+)-->', dotAll: true);
-  final match = regex.firstMatch(text);
+String encodeReasoningComment(
+  ReasoningPayload payload, {
+  bool includeAnswer = true,
+}) {
+  final data = payload.toJson();
+  if (!includeAnswer) data.remove('answer');
+  final encoded = base64Encode(utf8.encode(jsonEncode(data)));
+  return '<!--reasoning:$encoded-->';
+}
+
+/// Keep the legacy comment format without storing the entire answer twice.
+String assistantMessageText(ReasoningPayload payload) {
+  if (payload.reasoning.isEmpty) return payload.answer;
+  return payload.answer + encodeReasoningComment(payload, includeAnswer: false);
+}
+
+ReasoningPayload? decodeReasoningComment(String text,
+    {Map<String, dynamic>? metadata}) {
+  final live = metadata?['reasoning'];
+  if (live is ReasoningPayload) return live;
+  final match = _reasoningComment.firstMatch(text);
   if (match == null) return null;
   try {
-    final decoded = utf8.decode(base64.decode(match.group(1)!));
-    return ReasoningPayload.fromJson(jsonDecode(decoded));
-  } catch (_) {
+    final data = jsonDecode(utf8.decode(base64Decode(match.group(1)!)))
+        as Map<String, dynamic>;
+    data['answer'] ??= stripReasoningComment(text);
+    return ReasoningPayload.fromJson(data);
+  } on FormatException {
+    return null;
+  } on TypeError {
     return null;
   }
 }
 
-String stripReasoningComment(String text) {
-  return text.replaceAll(RegExp(r'<!--reasoning:([A-Za-z0-9+/=]+)-->'), "");
-}
+String stripReasoningComment(String text) =>
+    text.replaceAll(_reasoningComment, '');
+
+/// Older conversations can contain raw tags or a saved reasoning comment.
+String assistantAnswer(String text) =>
+    parseRawAssistantText(stripReasoningComment(text)).answer;

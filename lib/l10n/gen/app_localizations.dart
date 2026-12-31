@@ -103,6 +103,102 @@ abstract class AppLocalizations {
     Locale('zh')
   ];
 
+  /// No description provided for @truncatePrompt.
+  ///
+  /// In en, this message translates to:
+  /// **'Delete this message and all later messages? This cannot be undone.'**
+  String get truncatePrompt;
+
+  /// No description provided for @copiedAnswer.
+  ///
+  /// In en, this message translates to:
+  /// **'Answer copied'**
+  String get copiedAnswer;
+
+  /// No description provided for @retryResponse.
+  ///
+  /// In en, this message translates to:
+  /// **'Retry response'**
+  String get retryResponse;
+
+  /// No description provided for @stopResponse.
+  ///
+  /// In en, this message translates to:
+  /// **'Stop generating'**
+  String get stopResponse;
+
+  /// No description provided for @searchChats.
+  ///
+  /// In en, this message translates to:
+  /// **'Search conversations'**
+  String get searchChats;
+
+  /// No description provided for @selectModel.
+  ///
+  /// In en, this message translates to:
+  /// **'Select a model'**
+  String get selectModel;
+
+  /// No description provided for @searchModels.
+  ///
+  /// In en, this message translates to:
+  /// **'Search models'**
+  String get searchModels;
+
+  /// No description provided for @connectHost.
+  ///
+  /// In en, this message translates to:
+  /// **'Connect to Ollama'**
+  String get connectHost;
+
+  /// No description provided for @connectHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Enter the address of your Ollama server in Settings.'**
+  String get connectHint;
+
+  /// No description provided for @readyHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Send a message to start a conversation.'**
+  String get readyHint;
+
+  /// No description provided for @reasoningLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Reasoning'**
+  String get reasoningLabel;
+
+  /// No description provided for @emptyResponse.
+  ///
+  /// In en, this message translates to:
+  /// **'The model returned an empty response.'**
+  String get emptyResponse;
+
+  /// No description provided for @backupError.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not read or save the backup. Check the file and try again.'**
+  String get backupError;
+
+  /// No description provided for @historyError.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not open this conversation.'**
+  String get historyError;
+
+  /// No description provided for @emptyModels.
+  ///
+  /// In en, this message translates to:
+  /// **'No models found'**
+  String get emptyModels;
+
+  /// No description provided for @loadImage.
+  ///
+  /// In en, this message translates to:
+  /// **'Load image'**
+  String get loadImage;
+
   /// Title of the application
   ///
   /// In en, this message translates to:
@@ -148,7 +244,7 @@ abstract class AppLocalizations {
   /// Second tip displayed in the sidebar
   ///
   /// In en, this message translates to:
-  /// **'Delete messages by double tapping on them'**
+  /// **'Double-tap a user message to remove it and all later messages.'**
   String get tip1;
 
   /// Third tip displayed in the sidebar
@@ -556,7 +652,7 @@ abstract class AppLocalizations {
   /// Text displayed when the host is invalid
   ///
   /// In en, this message translates to:
-  /// **'Issue: {type, select, url{Invalid URL} host{Invalid Host} timeout{Request Failed. Server issues} ratelimit{Too many requests} other{Request Failed}}'**
+  /// **'Issue: {type, select, url{Invalid URL} host{Invalid Host} timeout{Request timed out} auth{Check your authentication details} ratelimit{Too many requests} other{Request Failed}}'**
   String settingsHostInvalid(String type);
 
   /// Text displayed as description for host header input
@@ -568,7 +664,7 @@ abstract class AppLocalizations {
   /// Text displayed when the host header is invalid
   ///
   /// In en, this message translates to:
-  /// **'The entered text isn\'t a valid header JSON object'**
+  /// **'Enter a JSON object with string header names and values'**
   String get settingsHostHeaderInvalid;
 
   /// Text displayed when the host is invalid
@@ -787,10 +883,40 @@ abstract class AppLocalizations {
   /// **'Text-to-speech services are not supported for the selected language. Select a different language in the language drawer to reenable them.\nOther services like voice recognition and AI thinking will still work as usual, but interaction might not be as fluent.'**
   String get settingsVoiceTtsNotSupportedDescription;
 
+  /// No description provided for @voiceListen.
+  ///
+  /// In en, this message translates to:
+  /// **'Start listening'**
+  String get voiceListen;
+
+  /// No description provided for @voiceListening.
+  ///
+  /// In en, this message translates to:
+  /// **'Listening · Tap to send'**
+  String get voiceListening;
+
+  /// No description provided for @voiceThinking.
+  ///
+  /// In en, this message translates to:
+  /// **'Generating · Tap to stop'**
+  String get voiceThinking;
+
+  /// No description provided for @voiceSpeaking.
+  ///
+  /// In en, this message translates to:
+  /// **'Speaking · Tap to stop'**
+  String get voiceSpeaking;
+
+  /// No description provided for @voiceOpenSettings.
+  ///
+  /// In en, this message translates to:
+  /// **'Open system settings'**
+  String get voiceOpenSettings;
+
   /// Text displayed when voice permissions are not granted
   ///
   /// In en, this message translates to:
-  /// **'Permissions not granted'**
+  /// **'Microphone and speech recognition access required'**
   String get settingsVoicePermissionNot;
 
   /// Text displayed when voice mode is not enabled
@@ -856,13 +982,13 @@ abstract class AppLocalizations {
   /// Description of the import dialog
   ///
   /// In en, this message translates to:
-  /// **'The following step will import the chats from the selected file. This will overwrite all currently available chats.\nDo you want to continue?'**
+  /// **'Importing this file will replace all current chats. Continue?'**
   String get settingsImportChatsDescription;
 
   /// Text displayed for import button, should be capitalized
   ///
   /// In en, this message translates to:
-  /// **'Import and Erase'**
+  /// **'Replace chats'**
   String get settingsImportChatsImport;
 
   /// Text displayed for cancel button, should be capitalized
@@ -880,13 +1006,13 @@ abstract class AppLocalizations {
   /// Information displayed for export and import options
   ///
   /// In en, this message translates to:
-  /// **'This options allows you to export and import your chat history. This can be useful if you want to transfer your chat history to another device or backup your chat history'**
+  /// **'Export chats as JSON to back them up or move them to another device.'**
   String get settingsExportInfo;
 
   /// Warning displayed for export and import options
   ///
   /// In en, this message translates to:
-  /// **'Multiple chat histories won\'t be merged! You\'ll loose your current chat history if you import a new one'**
+  /// **'Importing replaces all current chats. Export a backup first.'**
   String get settingsExportWarning;
 
   /// Text displayed as description for check for updates button
