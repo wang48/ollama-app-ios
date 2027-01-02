@@ -9,6 +9,12 @@ class AppLocalizationsZh extends AppLocalizations {
   AppLocalizationsZh([String locale = 'zh']) : super(locale);
 
   @override
+  String get historySaveError => '未能保存修改，请重试。';
+
+  @override
+  String get settingsCodeBlockScroll => '改善代码块横向滚动';
+
+  @override
   String get truncatePrompt => '要删除这条消息及之后的所有消息吗？此操作无法撤销。';
 
   @override
@@ -322,13 +328,13 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
-  String get settingsSystemMessage => '系统信息';
+  String get settingsSystemMessage => '系统提示词';
 
   @override
-  String get settingsUseSystem => '使用系统信息';
+  String get settingsUseSystem => '使用系统提示词';
 
   @override
-  String get settingsUseSystemDescription => '使用模型内嵌代替系统级别的消息。对于具有模型描述文件的模型可能会有用。';
+  String get settingsUseSystemDescription => '关闭后使用模型自带的系统提示词。';
 
   @override
   String get settingsDisableMarkdown => '禁用Markdown';
@@ -349,7 +355,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get settingsRequestTypeStream => '流式';
 
   @override
-  String get settingsRequestTypeRequest => '请求';
+  String get settingsRequestTypeRequest => '一次性';
 
   @override
   String get settingsGenerateTitles => '生成标题';
@@ -378,7 +384,7 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
-  String get settingsTimeoutMultiplier => '超时时间倍倍数';
+  String get settingsTimeoutMultiplier => '超时倍数';
 
   @override
   String get settingsTimeoutMultiplierDescription => '选择应用程序中每个超时时间的倍数。适用于较慢的网络连接或远程主机。';

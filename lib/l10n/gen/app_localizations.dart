@@ -103,6 +103,18 @@ abstract class AppLocalizations {
     Locale('zh')
   ];
 
+  /// No description provided for @historySaveError.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not save your changes. Please try again.'**
+  String get historySaveError;
+
+  /// No description provided for @settingsCodeBlockScroll.
+  ///
+  /// In en, this message translates to:
+  /// **'Improve code block scrolling'**
+  String get settingsCodeBlockScroll;
+
   /// No description provided for @truncatePrompt.
   ///
   /// In en, this message translates to:
@@ -688,7 +700,7 @@ abstract class AppLocalizations {
   /// Description of the use system message toggle
   ///
   /// In en, this message translates to:
-  /// **'Disables setting the system message above and use the one of the model instead. Can be useful for models with model files'**
+  /// **'Turn this off to use the model’s built-in system prompt.'**
   String get settingsUseSystemDescription;
 
   /// Text displayed as description for disable markdown toggle

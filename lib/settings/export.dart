@@ -101,7 +101,7 @@ class _ScreenSettingsExportState extends State<ScreenSettingsExport> {
   }
 
   Future<void> _export(AppLocalizations strings) async {
-    final chats = prefs!.getStringList('chats') ?? [];
+    final chats = ChatStore(prefs!).exportRows;
     if (chats.isEmpty) {
       _notify(strings.optionNoChatFound);
       return;

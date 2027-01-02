@@ -9,6 +9,12 @@ class AppLocalizationsFa extends AppLocalizations {
   AppLocalizationsFa([String locale = 'fa']) : super(locale);
 
   @override
+  String get historySaveError => 'تغییرات ذخیره نشد. دوباره تلاش کنید.';
+
+  @override
+  String get settingsCodeBlockScroll => 'بهبود پیمایش بلوک‌های کد';
+
+  @override
   String get truncatePrompt => 'این پیام و همهٔ پیام‌های بعدی حذف شوند؟ این کار قابل بازگشت نیست.';
 
   @override

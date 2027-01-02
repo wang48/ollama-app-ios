@@ -1,183 +1,154 @@
 import 'package:flutter/material.dart';
+import 'package:simple_icons/simple_icons.dart';
+import 'package:url_launcher/url_launcher.dart';
 
+import '../l10n/gen/app_localizations.dart';
 import '../main.dart';
 import '../screen_settings.dart';
 import '../worker/haptic.dart';
 import '../worker/update.dart';
-import '../worker/desktop.dart';
-
-import 'package:ollama_app/l10n/gen/app_localizations.dart';
-
-import 'package:bitsdojo_window/bitsdojo_window.dart';
-import 'package:simple_icons/simple_icons.dart';
-import 'package:url_launcher/url_launcher.dart';
-import 'package:package_info_plus/package_info_plus.dart';
-import 'package:version/version.dart';
+import 'page.dart';
 
 class ScreenSettingsAbout extends StatefulWidget {
-  const ScreenSettingsAbout({super.key});
+  const ScreenSettingsAbout({super.key, this.updates});
+
+  final UpdateChecker? updates;
 
   @override
   State<ScreenSettingsAbout> createState() => _ScreenSettingsAboutState();
 }
 
 class _ScreenSettingsAboutState extends State<ScreenSettingsAbout> {
+  UpdateChecker get _updates => widget.updates ?? appUpdates;
+
   @override
   void initState() {
     super.initState();
-    WidgetsFlutterBinding.ensureInitialized();
-    updatesSupported(setState, true);
-    setState(() {});
+    _updates.loadVersion();
+  }
 
-    void setCurrentVersion(Function setState) async {
-      currentVersion = (await PackageInfo.fromPlatform()).version;
-      setState(() {});
+  Future<void> _open(Uri uri) async {
+    selectionHaptic();
+    try {
+      if (await launchUrl(uri, mode: LaunchMode.externalApplication)) return;
+    } on Exception {
+      // The App Store or browser can be unavailable on a restricted device.
     }
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+      content: Text(AppLocalizations.of(context)!.settingsUpdateIssue),
+      showCloseIcon: true,
+    ));
+  }
 
-    if (currentVersion == null) {
-      setCurrentVersion(setState);
-    }
+  Future<void> _showRelease() async {
+    final labels = AppLocalizations.of(context)!;
+    final notes = _updates.notes;
+    final accepted = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        scrollable: true,
+        title: Text(labels.settingsUpdateDialogTitle),
+        content: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text('GetOAI v${_updates.latest} · App Store'),
+            if (notes != null && notes.isNotEmpty) ...[
+              const SizedBox(height: 16),
+              Text(labels.settingsUpdateChangeLog,
+                  style: Theme.of(context).textTheme.titleMedium),
+              const SizedBox(height: 4),
+              Text(notes),
+            ]
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: Text(labels.settingsUpdateDialogCancel),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: Text(labels.settingsUpdateDialogUpdate),
+          ),
+        ],
+      ),
+    );
+    if (mounted && accepted == true) await _open(storePage);
+  }
+
+  Widget _updateAction(AppLocalizations labels) {
+    final status = _updates.status;
+    final label = switch (status) {
+      UpdateStatus.idle => labels.settingsUpdateCheck,
+      UpdateStatus.checking => labels.settingsUpdateChecking,
+      UpdateStatus.current => labels.settingsUpdateLatest,
+      UpdateStatus.available =>
+        labels.settingsUpdateAvailable(_updates.latest!),
+      UpdateStatus.rateLimited => labels.settingsUpdateRateLimit,
+      UpdateStatus.failed => labels.settingsUpdateIssue,
+    };
+    final icon = switch (status) {
+      UpdateStatus.available => Icons.system_update_rounded,
+      UpdateStatus.failed || UpdateStatus.rateLimited => Icons.refresh_rounded,
+      _ => Icons.update_rounded,
+    };
+    return button(
+        label,
+        icon,
+        status == UpdateStatus.checking
+            ? null
+            : () {
+                selectionHaptic();
+                if (status == UpdateStatus.available) {
+                  _showRelease();
+                } else {
+                  _updates.check();
+                }
+              });
   }
 
   @override
   Widget build(BuildContext context) {
-    return WindowBorder(
-      color: Theme.of(context).colorScheme.surface,
-      child: Scaffold(
-          appBar: AppBar(
-              title: Row(children: [
-                Text(AppLocalizations.of(context)!.settingsTitleAbout),
-                Expanded(child: SizedBox(height: 200, child: MoveWindow()))
-              ]),
-              actions: desktopControlsActions(context)),
-          body: Center(
-            child: Container(
-                constraints: const BoxConstraints(maxWidth: 1000),
-                padding: const EdgeInsets.only(left: 16, right: 16),
-                child: Column(children: [
-                  Expanded(
-                    child: ListView(children: [
-                      // const SizedBox(height: 8),
-                      button(
-                          AppLocalizations.of(context)!
-                              .settingsVersion(currentVersion ?? ""),
-                          Icons.verified_rounded,
-                          null),
-                      (updateStatus == "notAvailable")
-                          ? const SizedBox.shrink()
-                          : button(
-                              (!updateChecked
-                                  ? AppLocalizations.of(context)!
-                                      .settingsUpdateCheck
-                                  : updateLoading
-                                      ? AppLocalizations.of(context)!
-                                          .settingsUpdateChecking
-                                      : (updateStatus == "rateLimit")
-                                          ? AppLocalizations.of(context)!
-                                              .settingsUpdateRateLimit
-                                          : (updateStatus != "ok")
-                                              ? AppLocalizations.of(context)!
-                                                  .settingsUpdateIssue
-                                              : (Version.parse(latestVersion ??
-                                                          "1.0.0") >
-                                                      Version.parse(
-                                                          currentVersion ??
-                                                              "2.0.0"))
-                                                  ? AppLocalizations.of(context)!
-                                                      .settingsUpdateAvailable(
-                                                          latestVersion!)
-                                                  : AppLocalizations.of(context)!
-                                                      .settingsUpdateLatest),
-                              ((updateStatus != "ok")
-                                  ? Icons.warning_rounded
-                                  : (Version.parse(latestVersion ?? "1.0.0") >
-                                          Version.parse(
-                                              currentVersion ?? "2.0.0"))
-                                      ? Icons.info_outline_rounded
-                                      : Icons.update_rounded), () {
-                              if (updateLoading) return;
-                              selectionHaptic();
-                              if ((Version.parse(latestVersion ?? "1.0.0") >
-                                      Version.parse(
-                                          currentVersion ?? "2.0.0")) &&
-                                  (updateStatus == "ok")) {
-                                updateDialog(context, title);
-                              } else {
-                                checkUpdate(setState);
-                                return;
-                              }
-                            },
-                              iconBadge: (updateStatus == "ok" &&
-                                      updateDetectedOnStart &&
-                                      (Version.parse(latestVersion ?? "1.0.0") >
-                                          Version.parse(currentVersion ?? "2.0.0")))
-                                  ? ""
-                                  : null),
-                      (updateStatus == "notAvailable")
-                          ? const SizedBox.shrink()
-                          : toggle(
-                              context,
-                              AppLocalizations.of(context)!
-                                  .settingsCheckForUpdates,
-                              (prefs!.getBool("checkUpdateOnSettingsOpen") ??
-                                  true), (value) {
-                              selectionHaptic();
-                              prefs!
-                                  .setBool("checkUpdateOnSettingsOpen", value);
-                              setState(() {});
-                            }),
-                      titleDivider(context: context),
-                      button(AppLocalizations.of(context)!.settingsGithub,
-                          SimpleIcons.github, () {
-                        selectionHaptic();
-                        launchUrl(
-                            mode: LaunchMode.inAppBrowserView,
-                            Uri.parse(repoUrl));
-                      }),
-                      button(AppLocalizations.of(context)!.settingsReportIssue,
-                          Icons.report_rounded, () {
-                        selectionHaptic();
-                        launchUrl(
-                            mode: LaunchMode.inAppBrowserView,
-                            Uri.parse("$repoUrl/issues"));
-                      }),
-                      button(AppLocalizations.of(context)!.settingsLicenses,
-                          Icons.gavel_rounded, () {
-                        selectionHaptic();
-                        String legal = "Copyright 2024 JHubi1";
-                        Widget icon = const Padding(
-                          padding: EdgeInsets.all(16),
-                          child: ImageIcon(AssetImage("assets/logo512.png"),
-                              size: 48),
-                        );
-                        if (desktopFeature()) {
-                          showDialog(
-                              context: context,
-                              builder: (context) {
-                                return Dialog(
-                                    child: ClipRRect(
-                                  borderRadius: BorderRadius.circular(28),
-                                  child: LicensePage(
-                                      applicationName: "Ollama App",
-                                      applicationVersion: currentVersion,
-                                      applicationIcon: icon,
-                                      applicationLegalese: legal),
-                                ));
-                              });
-                        } else {
-                          showLicensePage(
-                              context: context,
-                              applicationName: "Ollama App",
-                              applicationVersion: currentVersion,
-                              applicationIcon: icon,
-                              applicationLegalese: legal);
-                        }
-                      }),
-                      const SizedBox(height: 16)
-                    ]),
-                  )
-                ])),
-          )),
+    final labels = AppLocalizations.of(context)!;
+    return ListenableBuilder(
+      listenable: _updates,
+      builder: (context, _) => SettingsPage(
+        title: labels.settingsTitleAbout,
+        children: [
+          button(labels.settingsVersion(_updates.installed ?? '…'),
+              Icons.verified_rounded, null),
+          if (supportsUpdates) ...[
+            button('GetOAI · App Store', Icons.open_in_new_rounded,
+                () => _open(storePage)),
+            _updateAction(labels),
+            toggle(context, labels.settingsCheckForUpdates,
+                prefs?.getBool(autoCheckKey) ?? false, (value) {
+              selectionHaptic();
+              prefs?.setBool(autoCheckKey, value);
+              setState(() {});
+            }),
+          ],
+          titleDivider(context: context),
+          button(labels.settingsGithub, SimpleIcons.github,
+              () => _open(Uri.parse(repoUrl))),
+          button(labels.settingsReportIssue, Icons.report_rounded,
+              () => _open(Uri.parse('$repoUrl/issues'))),
+          button(labels.settingsLicenses, Icons.gavel_rounded, () {
+            selectionHaptic();
+            showLicensePage(
+              context: context,
+              applicationName: labels.appTitle,
+              applicationVersion: _updates.installed,
+              applicationIcon: const Padding(
+                padding: EdgeInsets.all(16),
+                child: ImageIcon(AssetImage('assets/logo512.png'), size: 48),
+              ),
+              applicationLegalese: 'Copyright 2024 JHubi1',
+            );
+          }),
+        ],
+      ),
     );
   }
 }

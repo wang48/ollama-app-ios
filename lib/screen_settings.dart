@@ -18,7 +18,6 @@ import 'package:dartx/dartx.dart';
 import 'package:bitsdojo_window/bitsdojo_window.dart';
 import 'package:dynamic_color/dynamic_color.dart';
 import 'package:transparent_image/transparent_image.dart';
-import 'package:version/version.dart';
 
 Widget toggle(BuildContext context, String text, bool value,
     Function(bool value) onChanged,
@@ -432,14 +431,7 @@ class _ScreenSettingsState extends State<ScreenSettings> {
                                 context: context,
                                 description:
                                     "\n${AppLocalizations.of(context)!.settingsDescriptionAbout}",
-                                iconBadge: (updateStatus == "ok" &&
-                                        updateDetectedOnStart &&
-                                        (Version.parse(
-                                                latestVersion ?? "1.0.0") >
-                                            Version.parse(
-                                                currentVersion ?? "2.0.0")))
-                                    ? ""
-                                    : null);
+                                iconBadge: updateAvailable ? "" : null);
                           })
                         ]);
                         animatedDesktop = desktopLayoutNotRequired(context);

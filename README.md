@@ -40,10 +40,16 @@ Use a trusted HTTPS endpoint. The app checks certificates. For connection proble
 
 ## Chats and backups
 
-- Stream answers, expand reasoning, stop generation and retry interrupted replies. Remote Markdown images load on tap.
-- Search the sidebar by title or model. Unsent text drafts stay in memory when switching chats. Copy an answer without the reasoning, or long-press a text message to edit it. Double-tap a user message to remove it and all later messages. The app asks for confirmation by default.
+- Stream answers, expand reasoning, stop generation and retry interrupted replies even after reopening a chat. A failed retry preserves the previous partial answer. Remote Markdown images load on tap.
+- Search the sidebar by title or model. Unsent text drafts are saved on this device. Restarting restores the last chat and input. Changing the host or importing a backup clears existing drafts, which are excluded from exports. Copy an answer without the reasoning, or long-press a text message to edit it. Double-tap a user message to remove it and all later messages. The app asks for confirmation by default.
 - Enable voice in Settings and grant microphone and speech recognition access when prompted. The voice settings screen can open iOS Settings if access was denied.
 - Export a JSON backup before importing. **Import replaces all current chats** after validating the file. Existing exports remain compatible. Store backups privately because they can contain messages, reasoning and images.
+
+## Settings and updates
+
+- System prompts save after typing, leaving the page, or backgrounding. Model keep-alive changes require confirmation, and cancelling preserves the original setting.
+- On iOS, About opens the GetOAI App Store page and supports manual update checks. Automatic checks are off by default. When enabled, successful results are cached per region for 24 hours.
+- Automatic voice listening checks foreground state and permissions again. Downloads can be cancelled by closing the client request. The Ollama server manages already downloaded files.
 
 ## Development
 

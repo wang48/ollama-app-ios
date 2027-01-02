@@ -2,6 +2,13 @@ import 'dart:convert';
 
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'draft_store.dart';
+
+class ChatWriteException implements Exception {
+  const ChatWriteException(this.cause);
+  final Object cause;
+}
+
 typedef ChatSummary = ({String uuid, String title, String? model});
 
 /// Keep the original on-disk format: each preference is a JSON string whose
@@ -15,9 +22,20 @@ class ChatStore {
   final SharedPreferences _prefs;
   int _importRevision = 0;
   int get importRevision => _importRevision;
+  int _importsInFlight = 0;
+  bool get importing => _importsInFlight != 0;
   final _pending = <String, Object>{};
-  List<String> get _rows => _prefs.getStringList('chats') ?? [];
+  final _titles = <String, Object>{};
+  Future<void> _writes = Future.value();
+  List<String>? _beforeWrite;
+
+  // SharedPreferences eagerly updates its cache, even if a write later fails.
+  // Expose only the last committed snapshot, including during backup export.
+  List<String> get exportRows =>
+      _beforeWrite?.toList() ?? _prefs.getStringList('chats') ?? [];
+
   final _positions = <String, int>{};
+  Map<String, ChatSummary> _byRow = Map.identity();
   Map<String, ChatSummary>? _index;
 
   // The drawer needs titles, not the potentially large base64 attachments.
@@ -26,25 +44,31 @@ class ChatStore {
 
   Map<String, ChatSummary> _readIndex() {
     final result = <String, ChatSummary>{};
-    final rows = _rows;
+    final rows = exportRows;
+    final next = Map<String, ChatSummary>.identity();
     _positions.clear();
     for (var index = 0; index < rows.length; index++) {
       try {
-        final chat = _decode(rows[index]);
-        final id = chat['uuid'] as String;
-        _positions[id] = index;
-        result[id] = (
-          uuid: id,
-          title: chat['title'] as String,
-          model: chat['model'] as String?,
-        );
+        // Unchanged rows retain their String identity across preference
+        // writes. Avoid decoding every conversation's images on each save.
+        final row = rows[index];
+        final summary = _byRow[row] ?? _summaryOf(_decode(row));
+        _positions[summary.uuid] = index;
+        result[summary.uuid] = next[row] = summary;
       } on FormatException {
         // A bad row must not prevent other chats from opening or being
         // exported for recovery. Leave the original data intact.
       }
     }
+    _byRow = next;
     return result;
   }
+
+  static ChatSummary _summaryOf(Map<String, dynamic> chat) => (
+        uuid: chat['uuid'] as String,
+        title: chat['title'] as String,
+        model: chat['model'] as String?,
+      );
 
   static Map<String, dynamic> _decode(Object? row) {
     final chat = row is String ? jsonDecode(row) : row;
@@ -94,7 +118,7 @@ class ChatStore {
   }
 
   Map<String, dynamic>? find(String uuid) {
-    final rows = _rows;
+    final rows = exportRows;
     final index = _locate(uuid);
     return index == -1 ? null : _decode(rows[index]);
   }
@@ -106,36 +130,96 @@ class ChatStore {
 
   ChatSummary? summary(String uuid) => (_index ??= _readIndex())[uuid];
 
+  // Serialize the read-modify-write, not just the platform call. In
+  // particular a failed import must finish rolling back before the next edit.
+  Future<void> _enqueue(Future<void> Function() operation) {
+    final result = _writes.then((_) => operation());
+    // Errors reach the originating caller without poisoning the next write.
+    _writes = result.catchError((Object _) {});
+    return result;
+  }
+
   Future<void> _write(List<String> rows) async {
-    _index = null;
-    if (!await _prefs.setStringList('chats', rows)) {
-      throw StateError('Could not save conversations');
+    final previous = _prefs.getStringList('chats');
+    _beforeWrite = previous ?? [];
+    try {
+      if (!await _prefs.setStringList('chats', rows)) {
+        throw StateError('Could not save conversations');
+      }
+      _index = null;
+    } catch (error) {
+      // Restore only this key. Reloading all preferences would discard
+      // unrelated settings that might also be in the middle of a write.
+      try {
+        if (previous == null) {
+          await _prefs.remove('chats');
+        } else {
+          await _prefs.setStringList('chats', previous);
+        }
+      } catch (_) {
+        // The cache is restored synchronously even if the device still
+        // refuses writes. Report the original failure to the caller.
+      }
+      throw ChatWriteException(error);
+    } finally {
+      _beforeWrite = null;
     }
   }
 
-  Future<void> create(String uuid, String title) async {
-    final rows = _rows;
-    if (_locate(uuid) != -1) return;
-    rows.insert(
-        0, jsonEncode({'uuid': uuid, 'title': title, 'messages': '[]'}));
-    await _write(rows);
+  Future<void> create(String uuid, String title) {
+    final revision = importRevision;
+    return _enqueue(() async {
+      if (revision != importRevision || _locate(uuid) != -1) return;
+      final rows = exportRows;
+      rows.insert(
+          0, jsonEncode({'uuid': uuid, 'title': title, 'messages': '[]'}));
+      await _write(rows);
+    });
   }
 
-  Future<void> rename(String uuid, String title) async {
-    final rows = _rows;
-    final index = _locate(uuid);
-    if (index == -1 || title.trim().isEmpty) return;
-    rows[index] = jsonEncode(_decode(rows[index])..['title'] = title.trim());
-    await _write(rows);
+  Future<void> rename(String uuid, String title) {
+    _titles.remove(uuid);
+    return _rename(uuid, title);
   }
 
-  Future<void> delete(String uuid) async {
+  Future<void> _rename(String uuid, String title, {Object? request}) {
+    final revision = importRevision;
+    return _enqueue(() async {
+      if (revision != importRevision || title.trim().isEmpty) return;
+      if (request != null && _titles[uuid] != request) return;
+      final index = _locate(uuid);
+      if (index == -1) return;
+      final rows = exportRows;
+      rows[index] = jsonEncode(_decode(rows[index])..['title'] = title.trim());
+      await _write(rows);
+    });
+  }
+
+  /// The latest title request wins. A manual rename or ID reuse invalidates
+  /// it even when the new title is identical to the previous one.
+  Future<void> generateTitle(
+      String uuid, Future<String> Function() generate) async {
+    if (importing || summary(uuid) == null) return;
+    final request = _titles[uuid] = Object();
+    try {
+      final title = await generate();
+      await _rename(uuid, title, request: request);
+    } finally {
+      if (_titles[uuid] == request) _titles.remove(uuid);
+    }
+  }
+
+  Future<void> delete(String uuid) {
     _pending.remove(uuid);
-    final rows = _rows;
-    final index = _locate(uuid);
-    if (index == -1) return;
-    rows.removeAt(index);
-    await _write(rows);
+    _titles.remove(uuid);
+    final revision = importRevision;
+    return _enqueue(() async {
+      if (revision != importRevision) return;
+      final index = _locate(uuid);
+      if (index == -1) return;
+      final rows = exportRows..removeAt(index);
+      await _write(rows);
+    });
   }
 
   /// Reading a picked file can finish after a later edit, rename, or delete.
@@ -147,21 +231,25 @@ class ChatStore {
     _pending[uuid] = revision;
     try {
       final history = await encode();
-      if (_pending[uuid] != revision) return;
-      final rows = _rows;
-      final index = _locate(uuid);
-      if (index == -1) return;
-      final chat = _decode(rows.removeAt(index));
-      final previous = _messages(chat);
-      final initial = previous.isNotEmpty && previous.first['role'] == 'system'
-          ? previous.first
-          : previous.isEmpty && system != null
-              ? {'role': 'system', 'content': system}
-              : null;
-      chat['model'] = model;
-      chat['messages'] = jsonEncode([if (initial != null) initial, ...history]);
-      rows.insert(0, jsonEncode(chat));
-      await _write(rows);
+      await _enqueue(() async {
+        if (_pending[uuid] != revision) return;
+        final rows = exportRows;
+        final index = _locate(uuid);
+        if (index == -1) return;
+        final chat = _decode(rows.removeAt(index));
+        final previous = _messages(chat);
+        final initial =
+            previous.isNotEmpty && previous.first['role'] == 'system'
+                ? previous.first
+                : previous.isEmpty && system != null
+                    ? {'role': 'system', 'content': system}
+                    : null;
+        chat['model'] = model;
+        chat['messages'] =
+            jsonEncode([if (initial != null) initial, ...history]);
+        rows.insert(0, jsonEncode(chat));
+        await _write(rows);
+      });
     } finally {
       if (_pending[uuid] == revision) _pending.remove(uuid);
     }
@@ -186,15 +274,17 @@ class ChatStore {
 
   Future<void> importBackup(String content) async {
     final rows = validateBackup(content);
-    final previous = _rows;
-    _pending.clear();
+    _importsInFlight++;
+    _titles.clear();
     try {
-      await _write(rows);
-      _importRevision++;
-    } catch (_) {
-      // SharedPreferences updates its memory cache even if the platform fails.
-      await _write(previous);
-      rethrow;
+      await _enqueue(() async {
+        await DraftStore(_prefs).replaceHistory(() => _write(rows));
+        _pending.clear();
+        _byRow.clear();
+        _importRevision++;
+      });
+    } finally {
+      _importsInFlight--;
     }
   }
 }

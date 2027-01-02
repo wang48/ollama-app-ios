@@ -1,4 +1,6 @@
 {
+  "historySaveError": "Impossibile salvare le modifiche. Riprova.",
+  "settingsCodeBlockScroll": "Migliora lo scorrimento dei blocchi di codice",
   "truncatePrompt": "Eliminare questo messaggio e tutti quelli successivi? L’operazione è irreversibile.",
   "copiedAnswer": "Risposta copiata",
   "retryResponse": "Riprova la risposta",

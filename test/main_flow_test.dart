@@ -9,6 +9,8 @@ import 'package:ollama_app/widgets/chat_composer.dart';
 import 'package:ollama_app/widgets/chat_message.dart';
 import 'package:ollama_app/widgets/edit_sheet.dart';
 import 'package:ollama_app/worker/chat_store.dart';
+import 'package:ollama_app/worker/draft_store.dart';
+import 'package:ollama_app/worker/theme.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 String _chat(String name) => jsonEncode({
@@ -60,6 +62,54 @@ void main() {
   final input = find.descendant(
       of: find.byType(ChatComposer), matching: find.byType(TextField));
 
+  testWidgets('backgrounding and relaunch restore the active chat and drafts',
+      (tester) async {
+    await _home(tester);
+    await _open(tester, 'Chat A');
+    await tester.enterText(input, 'unfinished A');
+    await _open(tester, 'Chat B');
+    await tester.enterText(input, 'unfinished B');
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    await tester.pump();
+    final saved = DraftStore(app.prefs!).read({'A', 'B'});
+    expect(saved.drafts, {'A': 'unfinished A', 'B': 'unfinished B'});
+    expect(saved.active, 'B');
+    await tester.pumpWidget(const SizedBox());
+    await tester.pumpAndSettle();
+    app.chatUuid = null;
+    app.messages = [];
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pumpWidget(const MaterialApp(
+      localizationsDelegates: AppLocalizations.localizationsDelegates,
+      supportedLocales: AppLocalizations.supportedLocales,
+      home: app.MainApp(),
+    ));
+    await tester.pumpAndSettle();
+    expect(app.chatUuid, 'B');
+    expect(find.text('unfinished B'), findsOneWidget);
+    await _open(tester, 'Chat A');
+    expect(find.text('unfinished A'), findsOneWidget);
+  }, variant: ios);
+
+  testWidgets('iOS settings support the system edge swipe back gesture',
+      (tester) async {
+    await _home(tester, configured: false);
+    await tester.pumpWidget(MaterialApp(
+      theme: themeLight(),
+      localizationsDelegates: AppLocalizations.localizationsDelegates,
+      supportedLocales: AppLocalizations.supportedLocales,
+      home: const app.MainApp(),
+    ));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byIcon(Icons.settings_outlined));
+    await tester.pumpAndSettle();
+    expect(find.byType(HostField), findsOneWidget);
+    await tester.dragFrom(const Offset(1, 300), const Offset(350, 0));
+    await tester.pumpAndSettle();
+    expect(find.byType(HostField), findsNothing);
+    expect(app.settingsOpen, isFalse);
+  }, variant: ios);
+
   testWidgets('first launch opens settings with the message draft intact',
       (tester) async {
     await _home(tester, configured: false, size: const Size(320, 568));
@@ -103,10 +153,45 @@ void main() {
     expect(find.text('edited', findRichText: true), findsOneWidget);
   }, variant: ios);
 
-  testWidgets('double tapping a user turn asks before discarding later replies',
+  testWidgets('deleting an active chat restores the untouched new-chat draft',
+      (tester) async {
+    await _home(tester);
+    await tester.enterText(input, 'unsent new chat');
+    await _open(tester, 'Chat A');
+    await tester.enterText(input, 'draft A');
+    await tester.tap(find.byIcon(Icons.restart_alt_rounded));
+    await tester.pumpAndSettle();
+    final labels =
+        AppLocalizations.of(tester.element(find.byType(AlertDialog)))!;
+    await tester.tap(find.text(labels.deleteDialogDelete));
+    await tester.pumpAndSettle();
+    expect(app.chatUuid, isNull);
+    expect(find.text('unsent new chat'), findsOneWidget);
+    expect(DraftStore(app.prefs!).read({'A', 'B'}).drafts,
+        {null: 'unsent new chat'});
+  }, variant: ios);
+
+  testWidgets('a background callback after import cannot rewrite old drafts',
       (tester) async {
     await _home(tester);
     await _open(tester, 'Chat A');
+    await tester.enterText(input, 'draft A');
+    await tester.pump(const Duration(milliseconds: 500));
+    await ChatStore(app.prefs!).importBackup(jsonEncode([_chat('A')]));
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    await tester.pump();
+    expect(app.chatUuid, isNull);
+    expect(tester.widget<TextField>(input).controller!.text, isEmpty);
+    expect(DraftStore(app.prefs!).read({'A'}).drafts, isEmpty);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+  }, variant: ios);
+
+  testWidgets('double tapping a user turn asks before discarding later replies',
+      (tester) async {
+    await _home(tester);
+    await tester.enterText(input, 'untouched');
+    await _open(tester, 'Chat A');
+    await tester.enterText(input, 'drop with A');
     final store = ChatStore(app.prefs!);
     final question = find.text('Question A', findRichText: true);
     Future<void> doubleTapQuestion() async {
@@ -129,6 +214,8 @@ void main() {
     await tester.pumpAndSettle();
     expect(store.find('A'), isNull);
     expect(app.messages, isEmpty);
+    expect(find.text('untouched'), findsOneWidget);
+    expect(DraftStore(app.prefs!).read({'A', 'B'}).drafts, {null: 'untouched'});
     expect(store.history('B'), hasLength(2));
   }, variant: ios);
 

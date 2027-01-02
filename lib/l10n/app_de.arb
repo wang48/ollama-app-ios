@@ -1,4 +1,6 @@
 {
+  "historySaveError": "Die Änderungen konnten nicht gespeichert werden. Bitte erneut versuchen.",
+  "settingsCodeBlockScroll": "Scrollen in Codeblöcken verbessern",
   "truncatePrompt": "Diese und alle folgenden Nachrichten löschen? Das lässt sich nicht rückgängig machen.",
   "copiedAnswer": "Antwort kopiert",
   "retryResponse": "Antwort erneut anfordern",

@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_chat_types/flutter_chat_types.dart' as types;
@@ -11,6 +12,53 @@ import 'package:ollama_app/worker/setter.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
+  testWidgets(
+      'cancelling a stalled model pull keeps the selected chat and model',
+      (tester) async {
+    SharedPreferences.setMockInitialValues({
+      'enableHaptic': false,
+      'host': 'http://localhost:11434',
+      'model': 'old',
+    });
+    app.prefs = await SharedPreferences.getInstance();
+    app.host = 'http://localhost:11434';
+    app.model = 'old';
+    app.chatUuid = 'original';
+    await tester.pumpWidget(const MaterialApp(
+      localizationsDelegates: AppLocalizations.localizationsDelegates,
+      supportedLocales: AppLocalizations.supportedLocales,
+      home: Scaffold(body: Text('home')),
+    ));
+    final stalled = StreamController<List<int>>();
+    final paths = <String>[];
+    final operation = http.runWithClient(
+      () => addModel(tester.element(find.text('home')), (change) => change()),
+      () => MockClient.streaming((request, _) async {
+        paths.add(request.url.path);
+        return http.StreamedResponse(
+            request.url.path == '/api/pull'
+                ? stalled.stream
+                : Stream.value(utf8.encode('{"models":[]}')),
+            200);
+      }),
+    );
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), 'large-model');
+    await tester.tap(find.byIcon(Icons.check_rounded));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byType(FilledButton));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.tap(find.byType(TextButton));
+    await tester.pumpAndSettle();
+    await operation;
+    expect(paths, ['/api/tags', '/api/pull']);
+    expect(app.model, 'old');
+    expect(app.chatUuid, 'original');
+    expect(find.byType(AlertDialog), findsNothing);
+    unawaited(stalled.close());
+  });
+
   for (final success in [false, true]) {
     testWidgets(
         'download changes the active model only after verification ($success)',

@@ -9,6 +9,12 @@ class AppLocalizationsTr extends AppLocalizations {
   AppLocalizationsTr([String locale = 'tr']) : super(locale);
 
   @override
+  String get historySaveError => 'Değişiklikler kaydedilemedi. Lütfen yeniden deneyin.';
+
+  @override
+  String get settingsCodeBlockScroll => 'Kod bloklarında kaydırmayı iyileştir';
+
+  @override
   String get truncatePrompt => 'Bu mesaj ve sonraki tüm mesajlar silinsin mi? Bu işlem geri alınamaz.';
 
   @override

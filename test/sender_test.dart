@@ -11,6 +11,7 @@ import 'package:ollama_app/main.dart' as app;
 import 'package:ollama_app/worker/chat_store.dart';
 import 'package:ollama_app/worker/reasoning.dart';
 import 'package:ollama_app/worker/sender.dart';
+import 'package:ollama_app/worker/setter.dart' show loadChat;
 import 'package:shared_preferences/shared_preferences.dart';
 
 String _chunk(String content, {bool done = false, String? thinking}) =>
@@ -255,5 +256,60 @@ void main() {
       expect(store.find('first')?['title'], rename ? 'Manual' : 'Topic');
       expect(store.find('second')?['title'], 'Second');
     }
+  });
+  testWidgets('a failed retry after reopening preserves the partial answer',
+      (tester) async {
+    final context = await _prepare(tester);
+    final store = ChatStore(app.prefs!);
+    await http.runWithClient(
+      () => send('question', context, _update),
+      () =>
+          MockClient((_) async => http.Response(_chunk('first partial'), 200)),
+    );
+    final id = app.chatUuid!;
+    expect(store.history(id).last['interrupted'], isTrue);
+    await store.create('other', 'Other');
+    expect(loadChat('other', _update), isTrue);
+    expect(canRetryLastMessage, isFalse);
+    expect(loadChat(id, _update), isTrue);
+    expect(canRetryLastMessage, isTrue);
+    final retry = http.runWithClient(
+      () => retryLastMessage(context, _update),
+      () => MockClient((_) async => http.Response('unavailable', 503)),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 3));
+    expect(isGenerating, isFalse);
+    expect(await retry, isEmpty);
+    expect(store.history(id).last['content'], 'first partial');
+    expect((app.messages.first as types.TextMessage).text, 'first partial');
+    expect(canRetryLastMessage, isTrue);
+  });
+
+  testWidgets('a reply from before an import cannot change a reused chat ID',
+      (tester) async {
+    final context = await _prepare(tester, stream: false);
+    final response = Completer<http.Response>();
+    final call = http.runWithClient(
+      () => send('old question', context, _update),
+      () => MockClient((_) => response.future),
+    );
+    await tester.pump();
+    final id = app.chatUuid!;
+    final store = ChatStore(app.prefs!);
+    await store.importBackup(jsonEncode([
+      {
+        'uuid': id,
+        'title': 'Restored',
+        'messages': [
+          {'role': 'user', 'content': 'restored question'}
+        ]
+      }
+    ]));
+    response.complete(http.Response(_chunk('stale', done: true), 200));
+    expect(await call, isEmpty);
+    expect(isGenerating, isFalse);
+    expect(store.history(id).single['content'], 'restored question');
+    expect((app.messages.single as types.TextMessage).text, 'old question');
   });
 }

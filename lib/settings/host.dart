@@ -5,6 +5,7 @@ import 'package:http/http.dart' as http;
 import 'package:ollama_app/l10n/gen/app_localizations.dart';
 
 import '../main.dart';
+import '../worker/draft_store.dart';
 import '../worker/haptic.dart';
 import '../worker/host.dart';
 
@@ -86,7 +87,7 @@ class _HostFieldState extends State<HostField> {
       setState(() => _saving = true);
       try {
         await _save(address, headers);
-      } on Exception {
+      } catch (_) {
         error = 'other';
       }
       if (!mounted) return;
@@ -106,18 +107,46 @@ class _HostFieldState extends State<HostField> {
   Future<void> _save(String address, Map<String, String> headers) async {
     final settings = prefs!;
     final changed = normalizeHost(settings.getString('host')) != address;
-    // Remove the previous credentials first so an interrupted save cannot
-    // associate them with the new server.
-    if (changed) {
-      for (final key in ['hostHeaders', 'model', 'multimodal']) {
-        if (settings.containsKey(key) && !await settings.remove(key)) {
-          throw Exception('Could not clear previous host settings');
+    final before = {
+      for (final key in ['host', 'hostHeaders', 'model', 'multimodal'])
+        key: settings.get(key),
+    };
+    Future<void> commit() async {
+      try {
+        // Remove the previous credentials first so an interrupted save cannot
+        // associate them with the new server.
+        if (changed) {
+          for (final key in ['hostHeaders', 'model', 'multimodal']) {
+            if (settings.containsKey(key) && !await settings.remove(key)) {
+              throw Exception('Could not clear previous host settings');
+            }
+          }
         }
+        if (!await settings.setString('host', address) ||
+            !await settings.setString('hostHeaders', jsonEncode(headers))) {
+          throw Exception('Could not store host settings');
+        }
+      } catch (_) {
+        // Disconnect first, then restore credentials and finally their host.
+        await settings.remove('host');
+        for (final key in ['hostHeaders', 'model', 'multimodal', 'host']) {
+          final value = before[key];
+          if (value is String) {
+            await settings.setString(key, value);
+          } else if (value is bool) {
+            await settings.setBool(key, value);
+          } else {
+            await settings.remove(key);
+          }
+        }
+        rethrow;
       }
     }
-    if (!await settings.setString('host', address) ||
-        !await settings.setString('hostHeaders', jsonEncode(headers))) {
-      throw Exception('Could not store host settings');
+
+    if (changed && before['host'] != null) {
+      await DraftStore(settings).replaceHistory(commit);
+    } else {
+      await commit();
     }
     host = address;
     if (changed && !useModel) {

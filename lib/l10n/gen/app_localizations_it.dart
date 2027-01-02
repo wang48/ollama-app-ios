@@ -9,6 +9,12 @@ class AppLocalizationsIt extends AppLocalizations {
   AppLocalizationsIt([String locale = 'it']) : super(locale);
 
   @override
+  String get historySaveError => 'Impossibile salvare le modifiche. Riprova.';
+
+  @override
+  String get settingsCodeBlockScroll => 'Migliora lo scorrimento dei blocchi di codice';
+
+  @override
   String get truncatePrompt => 'Eliminare questo messaggio e tutti quelli successivi? L’operazione è irreversibile.';
 
   @override

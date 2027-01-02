@@ -19,11 +19,16 @@ List<Permission> voicePermissions(TargetPlatform platform) => [
       if (platform == TargetPlatform.android) Permission.bluetoothConnect,
     ];
 
-Future<VoiceAccess> prepareVoice({bool request = false}) async {
+Future<VoiceAccess> prepareVoice({
+  bool request = false,
+  bool Function()? canRequest,
+}) async {
   try {
     for (final permission in voicePermissions(defaultTargetPlatform)) {
       var status = await permission.status;
-      if (request && status.isDenied) status = await permission.request();
+      if (request && status.isDenied && (canRequest?.call() ?? true)) {
+        status = await permission.request();
+      }
       if (status.isRestricted) return VoiceAccess.unavailable;
       if (status.isPermanentlyDenied) return VoiceAccess.settings;
       if (!status.isGranted) return VoiceAccess.denied;
@@ -77,9 +82,18 @@ Future<List<String>> spokenLanguages() async {
 /// Punctuation is optional. Some models translate the transcript or answer
 /// the question instead, so never replace the user's words in that case.
 String punctuatedTranscript(String original, String candidate) {
-  final punctuation = RegExp(r'[\p{P}\s]', unicode: true);
-  final input = original.replaceAll(punctuation, '');
-  return input.isNotEmpty && input == candidate.replaceAll(punctuation, '')
+  final punctuation = RegExp(r'\p{P}', unicode: true);
+  final whitespace = RegExp(r'\s+');
+  String words(String value) =>
+      value.replaceAll(punctuation, '').replaceAll(whitespace, ' ').trim();
+  final input = words(original);
+  if (input.isEmpty || input != words(candidate)) return original;
+  // A minus sign or decimal separator changes the value of a number, even
+  // though both can look like harmless punctuation.
+  final number = RegExp(r'[+-]?\d+(?:[.,:/]\d+)*');
+  List<String?> numbers(String value) =>
+      number.allMatches(value).map((match) => match[0]).toList();
+  return listEquals(numbers(original), numbers(candidate))
       ? candidate.trim()
       : original;
 }
@@ -88,12 +102,37 @@ String punctuatedTranscript(String original, String candidate) {
 /// The recognizer retains the last result listener until another listen call,
 /// so clear the UI callback when the turn ends.
 class VoiceCapture {
+  // The plugin has only one native recognizer and no ID on result events.
+  // Replacing its callbacks before cancel completes can turn stale words
+  // from the previous recording into the next message.
+  static VoiceCapture? _owner;
+  final _released = Completer<void>();
   final _result = Completer<String>();
   ValueChanged<String>? _onText;
   Timer? _silence;
   String _text = '';
 
   Future<String> listen(String? locale, ValueChanged<String> onText) async {
+    if (_result.isCompleted) return '';
+    if (_owner == this) {
+      throw StateError('Each voice capture can only listen once');
+    }
+    final previous = _owner;
+    _owner = this;
+    try {
+      if (previous != null) {
+        previous.cancel();
+        await previous._released.future;
+      }
+      if (_result.isCompleted) return '';
+      return await _record(locale, onText);
+    } finally {
+      if (_owner == this) _owner = null;
+      _released.complete();
+    }
+  }
+
+  Future<String> _record(String? locale, ValueChanged<String> onText) async {
     _onText = onText;
     recognizer.errorListener = (_) => cancel();
     recognizer.statusListener = (status) {

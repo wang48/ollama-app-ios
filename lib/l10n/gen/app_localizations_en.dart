@@ -9,6 +9,12 @@ class AppLocalizationsEn extends AppLocalizations {
   AppLocalizationsEn([String locale = 'en']) : super(locale);
 
   @override
+  String get historySaveError => 'Could not save your changes. Please try again.';
+
+  @override
+  String get settingsCodeBlockScroll => 'Improve code block scrolling';
+
+  @override
   String get truncatePrompt => 'Delete this message and all later messages? This cannot be undone.';
 
   @override
@@ -328,7 +334,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get settingsUseSystem => 'Use system message';
 
   @override
-  String get settingsUseSystemDescription => 'Disables setting the system message above and use the one of the model instead. Can be useful for models with model files';
+  String get settingsUseSystemDescription => 'Turn this off to use the model’s built-in system prompt.';
 
   @override
   String get settingsDisableMarkdown => 'Disable markdown';

@@ -35,12 +35,16 @@ class _ScreenVoiceState extends State<ScreenVoice> with WidgetsBindingObserver {
 
   bool _current(int session) => mounted && session == _session;
 
+  bool get _foreground =>
+      WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed &&
+      ModalRoute.of(context)?.isCurrent == true;
+
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted && ModalRoute.of(context)?.isCurrent == true) _start();
+      if (mounted) _start();
     });
   }
 
@@ -127,6 +131,9 @@ class _ScreenVoiceState extends State<ScreenVoice> with WidgetsBindingObserver {
     } on Exception {
       // Punctuation is optional. Keep the original transcript on failure.
       return words;
+    } on TypeError {
+      // A proxy can return JSON that doesn't match the Ollama schema.
+      return words;
     } finally {
       client.close();
       if (_punctuation == client) _punctuation = null;
@@ -150,6 +157,7 @@ class _ScreenVoiceState extends State<ScreenVoice> with WidgetsBindingObserver {
     final playback = _playback;
     if (playback == null) return;
     _playback = null;
+    synthesizer.startHandler = null;
     synthesizer.completionHandler = null;
     synthesizer.errorHandler = null;
     synthesizer.cancelHandler = null;
@@ -166,35 +174,56 @@ class _ScreenVoiceState extends State<ScreenVoice> with WidgetsBindingObserver {
     // The iOS plugin does not resolve awaitSpeakCompletion when cancelled.
     final playback = Completer<bool>();
     _playback = playback;
-    synthesizer.setCompletionHandler(() => _endPlayback(true));
-    synthesizer.setCancelHandler(() => _endPlayback(false));
-    synthesizer.setErrorHandler((_) => _endPlayback(false));
+    // The native channel has no utterance ID. Ignore a delayed completion
+    // before this utterance starts, and callbacks retained by older turns.
+    var started = false;
+    void finish(bool completed) {
+      if (_playback == playback) _endPlayback(completed);
+    }
+
+    final startup = Timer(const Duration(seconds: 10), () => finish(false));
+    synthesizer.setStartHandler(() {
+      startup.cancel();
+      started = true;
+    });
+    synthesizer.setCompletionHandler(() {
+      if (started) finish(true);
+    });
+    synthesizer.setCancelHandler(() => finish(false));
+    synthesizer.setErrorHandler((_) => finish(false));
     try {
       final spoken = answer.replaceAll(RegExp(r'[*_`]'), '').trim();
-      if (spoken.isEmpty || await synthesizer.speak(spoken) == 0) return false;
+      if (spoken.isEmpty) return false;
+      final accepted = await Future.any([
+        synthesizer.speak(spoken).then((status) => status != 0),
+        playback.future,
+      ]);
+      if (!accepted) return false;
       return await playback.future;
     } finally {
+      startup.cancel();
       if (_playback == playback) _endPlayback(false);
     }
   }
 
+  Future<bool> _canListen(int session, AppLocalizations strings) async {
+    if (!_current(session) || !_foreground) return false;
+    setState(() => _phase = _Phase.preparing);
+    final access = await prepareVoice();
+    if (!_current(session) || !_foreground) return false;
+    if (access == VoiceAccess.ready) return true;
+    _showMessage(access == VoiceAccess.unavailable
+        ? strings.settingsVoiceNotSupported
+        : strings.settingsVoicePermissionNot);
+    return false;
+  }
+
   Future<void> _start() async {
-    if (_phase != _Phase.idle) return;
+    if (_phase != _Phase.idle || !_foreground) return;
     final session = ++_session;
     final strings = AppLocalizations.of(context)!;
-    setState(() => _phase = _Phase.preparing);
     try {
-      final access = await prepareVoice();
-      if (!_current(session)) return;
-      if (access != VoiceAccess.ready) {
-        _showMessage(
-          access == VoiceAccess.unavailable
-              ? strings.settingsVoiceNotSupported
-              : strings.settingsVoicePermissionNot,
-        );
-        return;
-      }
-
+      if (!await _canListen(session, strings)) return;
       final locales = await voiceLocales(prefs!.getString('voiceLanguage'));
       final language = locales.selected?.localeId;
       if (!_current(session)) return;
@@ -204,14 +233,14 @@ class _ScreenVoiceState extends State<ScreenVoice> with WidgetsBindingObserver {
       }
       final spoken = matchVoiceLocale(language, await spokenLanguages());
 
-      while (_current(session)) {
+      while (_current(session) && _foreground) {
         final capture = VoiceCapture();
         _capture = capture;
         setState(() => _phase = _Phase.listening);
         final words = await capture.listen(language, (words) {
           if (_current(session)) setState(() => _text = words);
         });
-        if (!_current(session) || words.isEmpty) return;
+        if (!_current(session) || !_foreground || words.isEmpty) return;
         _capture = null;
         heavyHaptic();
         setState(() {
@@ -219,7 +248,7 @@ class _ScreenVoiceState extends State<ScreenVoice> with WidgetsBindingObserver {
           _reply = '';
         });
         final message = await _punctuate(words);
-        if (!mounted || !_current(session)) return;
+        if (!mounted || !_current(session) || !_foreground) return;
         setState(() => _text = message);
         final answer = await send(
           message,
@@ -228,19 +257,20 @@ class _ScreenVoiceState extends State<ScreenVoice> with WidgetsBindingObserver {
             if (_current(session)) setState(update);
           },
           onStream: (current, done) {
-            if (_current(session)) _updateReply(current);
+            if (_current(session) && current.isNotEmpty) _updateReply(current);
           },
           addToSystem: (prefs!.getBool('voiceLimitLanguage') ?? true)
               ? 'You must write in the following language: $language!'
               : null,
         );
-        if (!_current(session) || answer.trim().isEmpty) return;
+        if (!_current(session) || !_foreground || answer.trim().isEmpty) return;
         _updateReply(answer);
         if (spoken == null) {
           _showMessage(strings.settingsVoiceTtsNotSupported);
           return;
         }
         if (!await _speak(session, spoken, answer)) return;
+        if (!await _canListen(session, strings)) return;
       }
     } on Exception {
       if (_current(session)) _showMessage(strings.settingsVoiceNotSupported);

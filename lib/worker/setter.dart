@@ -78,8 +78,10 @@ Future<void> setModel(BuildContext context, StateSetter setState) async {
 
 Future<void> _preload(
     String address, String name, int keepAlive, Duration timeout) async {
+  final transport = http.Client();
+  final client = OllamaHttpClient(transport);
   try {
-    await ollamaHttpClient
+    await client
         .post(
           Uri.parse('$address/api/generate'),
           headers: {'Content-Type': 'application/json', ...hostHeaders},
@@ -88,6 +90,8 @@ Future<void> _preload(
         .timeout(timeout);
   } on Exception {
     // The next message can load the model normally.
+  } finally {
+    client.close();
   }
 }
 
@@ -152,6 +156,13 @@ Future<void> addModel(BuildContext context, StateSetter setState) async {
   final transport = http.Client();
   final client = createOllamaClient(client: transport);
   final progress = ValueNotifier<int?>(null);
+  final cancelled = Completer<void>();
+  void cancelDownload() {
+    if (cancelled.isCompleted) return;
+    cancelled.complete();
+    transport.close();
+  }
+
   final dialog = DialogRoute<void>(
     context: context,
     barrierDismissible: false,
@@ -171,6 +182,11 @@ Future<void> addModel(BuildContext context, StateSetter setState) async {
                   value: percent == null ? null : percent / 100),
             ]),
           ),
+          actions: [
+            TextButton(
+                onPressed: cancelDownload,
+                child: Text(strings.modelDialogAddAssuranceCancel)),
+          ],
         )),
   );
   final navigator = Navigator.of(context);
@@ -181,7 +197,11 @@ Future<void> addModel(BuildContext context, StateSetter setState) async {
         client.pullModelStream(request: llama.PullModelRequest(model: name));
     final events = StreamIterator(stream);
     try {
-      while (await events.moveNext().timeout(timeout * 3)) {
+      while (await Future.any([
+        events.moveNext(),
+        cancelled.future.then((_) => false),
+      ]).timeout(timeout * 3)) {
+        if (cancelled.isCompleted) return;
         final event = events.current;
         if (event.status == llama.PullModelStatus.success) break;
         final total = event.total ?? 0;
@@ -193,6 +213,7 @@ Future<void> addModel(BuildContext context, StateSetter setState) async {
     } finally {
       unawaited(events.cancel());
     }
+    if (cancelled.isCompleted) return;
     final response = await client.listModels().timeout(timeout);
     final entry = response.models?.firstWhere((item) =>
         item.model?.removeSuffix(':latest') == name.removeSuffix(':latest'));
@@ -208,7 +229,12 @@ Future<void> addModel(BuildContext context, StateSetter setState) async {
         // Older servers do not expose model capabilities.
       }
     }
-    if (!context.mounted || address != host || isGenerating) return;
+    if (cancelled.isCompleted ||
+        !context.mounted ||
+        address != host ||
+        isGenerating) {
+      return;
+    }
     setState(() {
       if (allowMultipleChats &&
           (prefs!.getBool('resetOnModelSelect') ?? true)) {
@@ -229,7 +255,7 @@ Future<void> addModel(BuildContext context, StateSetter setState) async {
     transport.close();
     if (navigator.mounted && dialog.isActive) navigator.removeRoute(dialog);
     progress.dispose();
-    if (context.mounted) {
+    if (context.mounted && !cancelled.isCompleted) {
       ScaffoldMessenger.of(context)
           .showSnackBar(SnackBar(content: Text(result), showCloseIcon: true));
     }
@@ -240,8 +266,8 @@ Future<void> saveChat(String uuid, Function setState) async {
   final store = ChatStore(prefs!);
   final snapshot = messages.reversed.toList();
   if (snapshot.isEmpty) {
-    if (uuid == chatUuid) chatUuid = null;
     await store.delete(uuid);
+    if (uuid == chatUuid) chatUuid = null;
   } else {
     final system = [
       prefs!.getString('system') ?? 'You are a helpful assistant',
@@ -253,7 +279,11 @@ Future<void> saveChat(String uuid, Function setState) async {
       for (final message in snapshot) {
         final role = message.author.id == user.id ? 'user' : 'assistant';
         if (message is types.TextMessage) {
-          entries.add({'role': role, 'content': message.text});
+          entries.add({
+            'role': role,
+            'content': message.text,
+            if (message.metadata?['interrupted'] == true) 'interrupted': true,
+          });
         } else if (message is types.ImageMessage) {
           entries.add({
             'role': role,
@@ -289,8 +319,12 @@ bool loadChat(String uuid, StateSetter setState) {
           uri: 'data:image/png;base64,${entry['content']}',
         ));
       } else {
-        restored.add(
-            types.TextMessage(author: author, id: id, text: entry['content']));
+        restored.add(types.TextMessage(
+            author: author,
+            id: id,
+            text: entry['content'],
+            metadata:
+                entry['interrupted'] == true ? {'interrupted': true} : null));
       }
     }
   } on FormatException {

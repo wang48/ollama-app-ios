@@ -116,4 +116,119 @@ void main() {
     await pending;
     expect(store.history('one').single, text('Backup'));
   });
+  test('failed writes roll back the eager cache before the next edit',
+      () async {
+    final memory = _ControlledPreferences();
+    final chats = ChatStore(memory);
+    await chats.create('one', 'Committed');
+    final before = chats.exportRows;
+    final completion = memory.pauseNextWrite();
+    final first = chats.delete('one');
+    await memory.writing;
+    expect(chats.exportRows, before);
+    expect(chats.summary('one')?.title, 'Committed');
+
+    final second = chats.rename('one', 'Follow-up');
+    completion.complete(false);
+    await expectLater(first, throwsA(isA<ChatWriteException>()));
+    await second;
+    expect(chats.summary('one')?.title, 'Follow-up');
+    expect(memory.getStringList('chats'), chats.exportRows);
+  });
+
+  test('a failed replace cannot roll back a concurrent message save', () async {
+    final memory = _ControlledPreferences();
+    final chats = ChatStore(memory);
+    await chats.create('one', 'Original');
+    final completion = memory.pauseNextWrite();
+    final importing = chats.importBackup(jsonEncode([chat('two', [])]));
+    await memory.writing;
+    expect(chats.importing, isTrue);
+    expect(chats.summary('two'), isNull);
+    final pending = chats.save('one', 'demo', () async => [text('New')]);
+    completion.completeError(StateError('no space'));
+    await expectLater(importing, throwsA(isA<ChatWriteException>()));
+    await pending;
+    expect(chats.importing, isFalse);
+    expect(chats.importRevision, 0);
+    expect(chats.summaries.single.title, 'Original');
+    expect(chats.history('one').single, text('New'));
+  });
+
+  test('updates begun during import cannot change a reused ID', () async {
+    final memory = _ControlledPreferences();
+    final chats = ChatStore(memory);
+    await chats.create('one', 'Original');
+    final title = Completer<String>();
+    final previous = chats.generateTitle('one', () => title.future);
+    final completion = memory.pauseNextWrite();
+    final importing = chats.importBackup(jsonEncode([
+      chat('one', [text('Imported')]),
+    ]));
+    await memory.writing;
+    title.complete('Previous title');
+    final stale = [
+      previous,
+      chats.rename('one', 'Temporary'),
+      chats.save('one', 'demo', () async => [text('Stale')]),
+      chats.create('other', 'Stale'),
+    ];
+    completion.complete(true);
+    await importing;
+    await Future.wait(stale);
+    expect(chats.importRevision, 1);
+    expect(chats.summaries.single.title, 'Chat one');
+    expect(chats.history('one').single, text('Imported'));
+  });
+
+  test('older title requests never win, even after ID reuse', () async {
+    final first = Completer<String>();
+    final previous = store.generateTitle('one', () => first.future);
+    await store.generateTitle('one', () async => 'Latest');
+    first.complete('Stale');
+    await previous;
+    expect(store.summary('one')?.title, 'Latest');
+
+    final second = Completer<String>();
+    final reused = store.generateTitle('one', () => second.future);
+    await store.delete('one');
+    await store.create('one', 'Latest');
+    second.complete('From deleted chat');
+    await reused;
+    expect(store.summary('one')?.title, 'Latest');
+  });
+}
+
+/// Mirrors SharedPreferences' eager in-memory mutation while the platform
+/// channel is in flight. Tests control the next platform response.
+class _ControlledPreferences implements SharedPreferences {
+  List<String>? _rows;
+  Completer<bool>? _pending;
+  late Completer<void> _started;
+
+  Future<void> get writing => _started.future;
+
+  Completer<bool> pauseNextWrite() {
+    _started = Completer<void>();
+    return _pending = Completer<bool>();
+  }
+
+  @override
+  Object? get(String key) => null;
+
+  @override
+  List<String>? getStringList(String key) => _rows?.toList();
+
+  @override
+  Future<bool> setStringList(String key, List<String> value) async {
+    _rows = value.toList();
+    final pending = _pending;
+    if (pending == null) return true;
+    _pending = null;
+    _started.complete();
+    return pending.future;
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }

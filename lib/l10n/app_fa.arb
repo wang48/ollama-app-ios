@@ -1,4 +1,6 @@
 {
+  "historySaveError": "تغییرات ذخیره نشد. دوباره تلاش کنید.",
+  "settingsCodeBlockScroll": "بهبود پیمایش بلوک‌های کد",
   "truncatePrompt": "این پیام و همهٔ پیام‌های بعدی حذف شوند؟ این کار قابل بازگشت نیست.",
   "copiedAnswer": "پاسخ کپی شد",
   "retryResponse": "تلاش دوباره",

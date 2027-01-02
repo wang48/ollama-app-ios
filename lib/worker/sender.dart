@@ -83,30 +83,21 @@ Future<String> getTitleAi(List history) async {
 Future<void> setTitleAi(List history) async {
   final id = chatUuid;
   if (id == null || history.isEmpty) return;
-  final store = ChatStore(prefs!);
-  final beforeImport = store.importRevision;
-  final initial = store.summary(id);
-  if (initial == null) return;
   try {
-    final title = await getTitleAi(history);
-    final current = store.summary(id);
-    if (beforeImport == store.importRevision &&
-        title.isNotEmpty &&
-        current != null &&
-        current.title == initial.title) {
-      await store.rename(id, title);
-    }
+    await ChatStore(prefs!).generateTitle(id, () => getTitleAi(history));
   } catch (_) {
     // Title generation is optional. A failed request must not undo the answer.
   }
 }
 
 _Generation? _generation;
-String? _interruptedReplyId;
 bool get isGenerating => _generation != null;
 
-int get _promptIndex =>
-    messages.isNotEmpty && messages.first.id == _interruptedReplyId ? 1 : 0;
+int get _promptIndex => messages.isNotEmpty &&
+        messages.first.author.id == assistant.id &&
+        messages.first.metadata?['interrupted'] == true
+    ? 1
+    : 0;
 
 bool get canRetryLastMessage {
   final index = _promptIndex;
@@ -125,18 +116,29 @@ Future<String> retryLastMessage(BuildContext context, StateSetter setState) {
 /// Each request owns its transport. Closing it interrupts a stalled response
 /// without closing model discovery or a new conversation's connection.
 class _Generation {
-  _Generation(this.id);
+  _Generation(this.id, this._store, this.previous)
+      : _revision = _store.importRevision;
+
+  final ChatStore _store;
+  final int _revision;
+  final types.Message? previous;
 
   final String id;
   final _host = host;
   bool promptSaved = false;
+  bool completed = false;
   final String replyId = const Uuid().v4();
   final client = http.Client();
   final buffer = ReplyBuffer();
   final stopped = Completer<void>();
   Timer? _refresh;
 
-  bool get current => _generation == this && chatUuid == id && host == _host;
+  bool get current =>
+      _generation == this &&
+      chatUuid == id &&
+      host == _host &&
+      !_store.importing &&
+      _store.importRevision == _revision;
 
   // Coalesce bursts, but flush even if the server pauses between tokens.
   void schedule(VoidCallback update) {
@@ -146,7 +148,7 @@ class _Generation {
     });
   }
 
-  String render({required bool done}) {
+  String render({required bool done, bool interrupted = false}) {
     if (done) _refresh?.cancel();
     final payload = buffer.snapshot(done: done);
     if (payload.reasoning.isEmpty && payload.answer.isEmpty) return '';
@@ -156,8 +158,11 @@ class _Generation {
       author: assistant,
       id: replyId,
       text: done ? assistantMessageText(payload) : payload.answer,
-      metadata:
-          !done && payload.reasoning.isNotEmpty ? {'reasoning': payload} : null,
+      metadata: !done
+          ? {'reasoning': payload}
+          : interrupted
+              ? {'interrupted': true}
+              : null,
     );
     if (messages.isNotEmpty && messages.first.id == replyId) {
       messages[0] = reply;
@@ -179,27 +184,39 @@ class _Generation {
 void _apply(VoidCallback change) => change();
 
 Future<void> _savePartialReply(_Generation request) async {
-  request.render(done: true);
-  if (messages.isNotEmpty && messages.first.id == request.replyId) {
-    _interruptedReplyId = request.replyId;
-  } else if (request.promptSaved) {
+  final previous = request.previous;
+  if (previous != null) {
+    // A failed retry must not replace an already useful partial response.
+    // No replacement was persisted before a complete answer arrived.
+    if (messages.isNotEmpty && messages.first.id == request.replyId) {
+      messages.removeAt(0);
+    }
+    messages.insert(0, previous);
+    return;
+  }
+  request.render(done: true, interrupted: true);
+  if (request.promptSaved &&
+      (messages.isEmpty || messages.first.id != request.replyId)) {
     return;
   }
   // A stop can arrive while the first store.create is still in progress.
-  // Keep the prompt in memory and retryable even when storage is unavailable.
-  try {
-    await saveChat(request.id, _apply);
-  } on Exception {
-    return;
-  } on StateError {
-    return;
-  }
+  await saveChat(request.id, _apply);
 }
 
 void cancelGeneration() {
   final request = _generation;
   if (request == null) return;
-  if (request.current) unawaited(_savePartialReply(request));
+  if (request.current && !request.completed) {
+    unawaited(_savePartialReply(request).catchError((Object _) {
+      final context = mainContext;
+      if (context != null && context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text(AppLocalizations.of(context)!.historySaveError),
+          showCloseIcon: true,
+        ));
+      }
+    }));
+  }
   request.close();
 }
 
@@ -292,18 +309,20 @@ Future<String> _send(
   // Acquire the lock before the first file read or preference write.
   selectionHaptic();
   final store = ChatStore(prefs!);
+  if (store.importing) {
+    onStream?.call('', true);
+    return '';
+  }
   final id = chatUuid ??= const Uuid().v4();
-  final request = _generation = _Generation(id);
+  final previous = retry && _promptIndex == 1 ? messages.removeAt(0) : null;
+  final request = _generation = _Generation(id, store, previous);
   chatAllowed = false;
   if (!retry) {
     messages.insert(
       0,
       types.TextMessage(author: user, id: const Uuid().v4(), text: prompt),
     );
-  } else if (_promptIndex == 1) {
-    messages.removeAt(0);
   }
-  _interruptedReplyId = null;
   setState(() {});
 
   String answer = '';
@@ -311,7 +330,7 @@ Future<String> _send(
     final newChat = store.summary(id) == null;
     if (newChat) await store.create(id, strings.newChatTitle);
     if (!request.current) return '';
-    await saveChat(id, _apply);
+    if (previous == null) await saveChat(id, _apply);
     request.promptSaved = true;
     if (!request.current) return '';
     final history = await getHistory(addToSystem);
@@ -334,9 +353,10 @@ Future<String> _send(
     if (!request.current) return '';
     final result = request.render(done: true);
     if (result.isEmpty) throw const FormatException('Empty assistant reply');
+    answer = result;
+    request.completed = true;
     await saveChat(id, _apply);
     if (!request.current) return '';
-    answer = result;
     heavyHaptic();
 
     final firstTurn = newChat ||
@@ -352,20 +372,31 @@ Future<String> _send(
       );
     }
     return answer;
+  } on ChatWriteException {
+    // The model may have completed successfully before the platform rejected
+    // the final save. Keep that answer visible instead of reporting a timeout.
+    if (!request.current) return '';
+    showError(strings.historySaveError);
+    return answer;
   } catch (error) {
     if (request.current) {
-      await _savePartialReply(request);
-      if (request.current) {
-        showError(strings.settingsHostInvalid(connectionErrorType(error)));
+      try {
+        await _savePartialReply(request);
+        if (request.current) {
+          showError(strings.settingsHostInvalid(connectionErrorType(error)));
+        }
+      } catch (_) {
+        if (request.current) showError(strings.historySaveError);
       }
     }
     return '';
   } finally {
     if (_generation == request) {
+      final current = request.current;
       request.close();
       if (context.mounted) {
         setState(() {});
-        onStream?.call(answer, true);
+        if (current) onStream?.call(answer, true);
       }
     }
   }

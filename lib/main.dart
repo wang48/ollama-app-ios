@@ -22,6 +22,7 @@ import 'worker/theme.dart';
 import 'worker/update.dart';
 import 'worker/host.dart';
 import 'worker/chat_store.dart';
+import 'worker/draft_store.dart';
 import 'worker/reasoning.dart';
 
 import 'package:shared_preferences/shared_preferences.dart';
@@ -69,7 +70,6 @@ final user = types.User(id: const Uuid().v4());
 final assistant = types.User(id: const Uuid().v4());
 
 bool settingsOpen = false;
-bool updateDetectedOnStart = false;
 
 BuildContext? mainContext;
 void Function(void Function())? setMainAppState;
@@ -167,10 +167,19 @@ class MainApp extends StatefulWidget {
   State<MainApp> createState() => _MainAppState();
 }
 
-class _MainAppState extends State<MainApp> {
+class _MainAppState extends State<MainApp> with WidgetsBindingObserver {
   final _input = TextEditingController();
   final _drawerKey = GlobalKey<ScaffoldState>();
   final _drafts = <String?, String>{};
+  late final DraftStore _draftStore;
+  Timer? _draftTimer;
+  bool _restoringDraft = false;
+  bool _disposing = false;
+  bool _draftErrorShown = false;
+  late int _draftRevision;
+  // The visible composer may still belong to the previous chat while a voice
+  // turn, model switch or deletion changes the global active ID.
+  String? _inputChat;
   int _tip = Random().nextInt(5);
 
   ChatStore get _store => ChatStore(prefs!);
@@ -182,31 +191,82 @@ class _MainAppState extends State<MainApp> {
   void initState() {
     super.initState();
     mainContext = context;
+    WidgetsBinding.instance.addObserver(this);
+    _draftStore = DraftStore(prefs!);
+    _draftRevision = _draftStore.revision;
+    final saved =
+        _draftStore.read(_store.summaries.map((chat) => chat.uuid).toSet());
+    _drafts.addAll(saved.drafts);
     if (kIsWeb) html.querySelector('.loader')?.remove();
     host = normalizeHost(useHost ? fixedHost : prefs!.getString('host'));
     model = useModel ? fixedModel : prefs!.getString('model');
     multimodal = prefs!.getBool('multimodal') ?? false;
     chatAllowed = host != null && model != null;
-    if (!allowMultipleChats && _store.summaries.isNotEmpty) {
+    if (saved.active != null) {
+      loadChat(saved.active!, setState);
+    } else if (!allowMultipleChats && _store.summaries.isNotEmpty) {
       loadChat(_store.summaries.first.uuid, setState);
     }
-    if (prefs!.getBool('checkUpdateOnSettingsOpen') ?? true) {
+    _restoreDraft();
+    _input.addListener(_draftChanged);
+    if (prefs!.getBool('checkUpdateOnSettingsOpen') ?? false) {
       WidgetsBinding.instance.addPostFrameCallback((_) async {
         if (!mounted) return;
-        final available = await checkUpdate((VoidCallback change) {
-          if (mounted) setState(change);
-        });
-        if (mounted) setState(() => updateDetectedOnStart = available);
+        await checkUpdate();
+        if (mounted) setState(() {});
       });
     }
   }
 
   @override
   void dispose() {
+    _disposing = true;
+    WidgetsBinding.instance.removeObserver(this);
+    _input.removeListener(_draftChanged);
+    _rememberDraft();
+    unawaited(_persistDrafts());
     cancelGeneration();
     if (mainContext == context) mainContext = null;
     _input.dispose();
     super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state != AppLifecycleState.resumed) {
+      _rememberDraft();
+      unawaited(_persistDrafts());
+    }
+  }
+
+  void _draftChanged() {
+    if (_restoringDraft) return;
+    _rememberDraft();
+    _draftTimer?.cancel();
+    _draftTimer = Timer(const Duration(milliseconds: 400), _persistDrafts);
+  }
+
+  void _discardReplacedDrafts() {
+    if (_draftRevision == _draftStore.revision) return;
+    _draftRevision = _draftStore.revision;
+    _drafts.clear();
+    messages = [];
+    chatUuid = null;
+    _restoreDraft();
+  }
+
+  Future<void> _persistDrafts() async {
+    _draftTimer?.cancel();
+    _discardReplacedDrafts();
+    try {
+      await _draftStore.save(_drafts, chatUuid);
+      _draftErrorShown = false;
+    } catch (_) {
+      if (mounted && !_disposing && !_draftErrorShown) {
+        _draftErrorShown = true;
+        _notify(AppLocalizations.of(context)!.historySaveError);
+      }
+    }
   }
 
   void _closeDrawer() {
@@ -216,14 +276,17 @@ class _MainAppState extends State<MainApp> {
 
   void _rememberDraft() {
     if (_input.text.trim().isEmpty) {
-      _drafts.remove(chatUuid);
+      _drafts.remove(_inputChat);
     } else {
-      _drafts[chatUuid] = _input.text;
+      _drafts[_inputChat] = _input.text;
     }
   }
 
   void _restoreDraft() {
-    _input.text = _drafts.remove(chatUuid) ?? '';
+    _restoringDraft = true;
+    _inputChat = chatUuid;
+    _input.text = _drafts[_inputChat] ?? '';
+    _restoringDraft = false;
   }
 
   void _newChat() {
@@ -236,6 +299,7 @@ class _MainAppState extends State<MainApp> {
       chatUuid = null;
       _restoreDraft();
     });
+    unawaited(_persistDrafts());
   }
 
   void _selectChat(String id) {
@@ -248,6 +312,7 @@ class _MainAppState extends State<MainApp> {
       return;
     }
     _restoreDraft();
+    unawaited(_persistDrafts());
   }
 
   Future<void> _rename(ChatSummary chat) async {
@@ -256,16 +321,26 @@ class _MainAppState extends State<MainApp> {
         value: chat.title,
         uuid: chat.uuid);
     if (!mounted || title.trim().isEmpty || title == chat.title) return;
-    await _store.rename(chat.uuid, title);
+    try {
+      await _store.rename(chat.uuid, title);
+    } catch (_) {
+      if (mounted) _notify(AppLocalizations.of(context)!.historySaveError);
+    }
     if (mounted) setState(() {});
   }
 
   Future<bool> _delete(String? id) async {
-    final current = id == chatUuid;
-    final deleted = await deleteChatDialog(context, setState, uuid: id);
+    final bool deleted;
+    try {
+      deleted = await deleteChatDialog(context, setState, uuid: id);
+    } catch (_) {
+      if (mounted) _notify(AppLocalizations.of(context)!.historySaveError);
+      return false;
+    }
     if (deleted) {
       _drafts.remove(id);
-      if (mounted && current) _input.clear();
+      if (mounted && _inputChat == id) _restoreDraft();
+      if (mounted) await _persistDrafts();
     }
     return deleted;
   }
@@ -274,28 +349,16 @@ class _MainAppState extends State<MainApp> {
     if (!allowSettings || settingsOpen) return;
     _closeDrawer();
     cancelGeneration();
-    final previousHost = host;
-    final previousImport = _store.importRevision;
     setState(() => settingsOpen = true);
     await Navigator.push(
         context, MaterialPageRoute(builder: (_) => const ScreenSettings()));
     if (!mounted) return;
     setState(() {
       settingsOpen = false;
-      if (_store.importRevision != previousImport) {
-        _input.clear();
-        _drafts.clear();
-      }
-      if (previousHost != null && host != previousHost) {
-        // Keep history on device. Never implicitly send the active transcript
-        // or its draft to a newly configured server.
-        _drafts.clear();
-        messages = [];
-        chatUuid = null;
-        _input.clear();
-      }
+      _discardReplacedDrafts();
       chatAllowed = host != null && model != null;
     });
+    await _persistDrafts();
   }
 
   Future<void> _setup() async {
@@ -306,9 +369,12 @@ class _MainAppState extends State<MainApp> {
     }
     if (!useModel) {
       final previous = chatUuid;
-      if (previous != null) _rememberDraft();
+      _rememberDraft();
       await setModel(context, setState);
-      if (mounted && previous != chatUuid) _restoreDraft();
+      if (mounted) {
+        if (previous != chatUuid) _restoreDraft();
+        await _persistDrafts();
+      }
     }
   }
 
@@ -317,7 +383,12 @@ class _MainAppState extends State<MainApp> {
     setState(() => settingsOpen = true);
     await Navigator.push(
         context, MaterialPageRoute(builder: (_) => const ScreenVoice()));
-    if (mounted) setState(() => settingsOpen = false);
+    if (!mounted) return;
+    setState(() => settingsOpen = false);
+    if (_inputChat != chatUuid) {
+      _restoreDraft();
+      await _persistDrafts();
+    }
   }
 
   void _notify(String text) {
@@ -330,9 +401,13 @@ class _MainAppState extends State<MainApp> {
       _setup();
       return;
     }
-    _drafts.remove(chatUuid);
+    if (_store.importing) return;
     _input.clear();
-    unawaited(send(text, context, setState));
+    final pending = send(text, context, setState);
+    _inputChat = chatUuid;
+    unawaited(pending.whenComplete(() {
+      if (mounted && !_disposing) return _persistDrafts();
+    }));
   }
 
   Future<void> _attach() async {
@@ -422,8 +497,21 @@ class _MainAppState extends State<MainApp> {
     }
     final index = messages.indexWhere((m) => m.id == message.id);
     if (index < 0) return;
-    setState(() => messages[index] = message.copyWith(text: input));
-    if (id != null) await saveChat(id, setState);
+    final previous = messages;
+    final edited = List<types.Message>.of(messages)
+      ..[index] = message.copyWith(text: input, metadata: {});
+    setState(() => messages = edited);
+    if (id != null) {
+      try {
+        await saveChat(id, setState);
+      } catch (_) {
+        if (!mounted) return;
+        if (chatUuid == id && identical(messages, edited)) {
+          setState(() => messages = previous);
+        }
+        _notify(AppLocalizations.of(context)!.historySaveError);
+      }
+    }
   }
 
   Future<void> _truncate(types.Message message) async {
@@ -438,8 +526,30 @@ class _MainAppState extends State<MainApp> {
     final index = messages.indexWhere((m) => m.id == message.id);
     if (index < 0) return;
     selectionHaptic();
-    setState(() => messages.removeRange(0, index + 1));
-    if (id != null) await saveChat(id, setState);
+    final previous = messages;
+    final truncated = messages.sublist(index + 1);
+    setState(() => messages = truncated);
+    if (id != null) {
+      try {
+        await saveChat(id, setState);
+        if (!mounted) return;
+        if (truncated.isEmpty) {
+          _drafts.remove(id);
+          if (_inputChat == id) _restoreDraft();
+        }
+      } catch (_) {
+        if (!mounted) return;
+        if ((chatUuid == id || chatUuid == null) &&
+            identical(messages, truncated)) {
+          setState(() {
+            chatUuid = id;
+            messages = previous;
+          });
+        }
+        _notify(AppLocalizations.of(context)!.historySaveError);
+      }
+    }
+    await _persistDrafts();
   }
 
   Widget _sidebar() {
@@ -468,7 +578,7 @@ class _MainAppState extends State<MainApp> {
               pwa.PWAInstall().promptInstall_();
             }
           : null,
-      updateAvailable: updateDetectedOnStart,
+      updateAvailable: updateAvailable,
       tip: prefs!.getBool('tips') ?? true ? tips[_tip] : null,
       onNextTip: () => setState(() => _tip = (_tip + 1) % tips.length),
     );

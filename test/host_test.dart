@@ -10,13 +10,33 @@ import 'package:ollama_app/main.dart' as app;
 import 'package:ollama_app/settings/host.dart';
 import 'package:ollama_app/worker/clients.dart';
 import 'package:ollama_app/worker/host.dart';
+import 'package:ollama_app/worker/draft_store.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'preferences_failure.dart';
 
 const server = 'https://example.org/ollama';
 const headers = {'Authorization': 'Bearer test'};
 const body = '{"models":[]}';
 
 void main() {
+  testWidgets('failed server save restores credentials and model together',
+      (tester) async {
+    await prepareServer();
+    final previous = app.prefs!;
+    await DraftStore(previous).save({'A': 'private'}, 'A');
+    app.prefs = FailingPreferences(previous, 'hostHeaders');
+    await showField(tester, (_) async => http.Response(body, 200));
+    await enterHost(tester, 'other.local:11434');
+    await tester.pumpAndSettle();
+    expect(app.host, server);
+    expect(previous.getString('host'), server);
+    expect(hostHeaders, headers);
+    expect(previous.getString('model'), 'gemma');
+    expect(DraftStore(previous).read({'A'}).drafts, {'A': 'private'});
+    expect(app.model, 'gemma');
+    expect(app.multimodal, isTrue);
+    expect(find.byIcon(Icons.link_rounded), findsOneWidget);
+  });
   test('normalizes LAN endpoints, IPv6 and reverse-proxy prefixes', () {
     expect(normalizeHost(' 192.168.1.10:11434/ '), 'http://192.168.1.10:11434');
     expect(normalizeHost('[::1]:11434'), 'http://[::1]:11434');
@@ -120,6 +140,7 @@ void main() {
 
   testWidgets('only the latest verified address is saved', (tester) async {
     await prepareServer();
+    await DraftStore(app.prefs!).save({'A': 'private'}, 'A');
     final slowResponse = Completer<http.Response>();
     await showField(tester, (request) async {
       if (request.url.host == 'example.org') return http.Response(body, 200);
@@ -136,6 +157,7 @@ void main() {
     expect(app.prefs!.getString('host'), app.host);
     expect(hostHeaders, isEmpty);
     expect(app.prefs!.getString('model'), isNull);
+    expect(app.prefs!.containsKey(DraftStore.key), isFalse);
     expect(app.model, isNull);
     expect(app.multimodal, isFalse);
   });

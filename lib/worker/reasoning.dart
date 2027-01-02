@@ -44,82 +44,125 @@ class ReasoningPayload {
   }
 }
 
-final _openTag = RegExp('<think>', caseSensitive: false);
-final _closeTag = RegExp('</think>', caseSensitive: false);
 final _reasoningComment = RegExp(r'<!--reasoning:([A-Za-z0-9+/=]+)-->');
+final _tag = RegExp(r'</?think>', caseSensitive: false);
 
-// A stream can split either tag across chunks. Hide only a possible tag suffix
-// while waiting for the next chunk. A final answer may legitimately end in <.
-String _withoutPartialTag(String text) {
-  final offset = text.lastIndexOf('<');
-  if (offset < 0 || text.length - offset >= 8) return text;
-  final suffix = text.substring(offset).toLowerCase();
-  return ('<think>'.startsWith(suffix) && suffix != '<think>') ||
-          '</think>'.startsWith(suffix)
-      ? text.substring(0, offset)
-      : text;
+/// Cache the trimmed snapshot until this channel changes. Once thinking ends,
+/// each subsequent answer refresh can reuse the same reasoning string.
+class _Channel {
+  final _buffer = StringBuffer();
+  String? _cached;
+  bool _newSection = false;
+
+  String get text => _cached ??= _buffer.toString().trim();
+
+  void write(String value) {
+    if (value.isEmpty) return;
+    if (_newSection) {
+      value = value.trimLeft();
+      if (value.isEmpty) return;
+      final previous = text;
+      _buffer.clear();
+      if (previous.isNotEmpty) _buffer.write('$previous\n\n');
+      _newSection = false;
+    }
+    _buffer.write(value);
+    _cached = null;
+  }
+
+  void endSection() => _newSection = _buffer.isNotEmpty;
 }
 
-ReasoningPayload parseRawAssistantText(
-  String rawText, {
-  bool streaming = false,
-}) {
-  final text = streaming ? _withoutPartialTag(rawText) : rawText;
-  final start = _openTag.firstMatch(text);
-  if (start == null) {
-    return ReasoningPayload(
-      reasoning: '',
-      answer: text.trim(),
-      thinkClosed: false,
-    );
-  }
+/// Split legacy inline thoughts incrementally. Only a possible tag suffix
+/// (at most seven characters) needs to be inspected again on the next chunk.
+class _InlineText {
+  final answer = _Channel();
+  final reasoning = _Channel();
+  String _carry = '';
+  bool started = false;
+  bool thinking = false;
+  bool get closed => started && !thinking;
+  _Channel get _current => thinking ? reasoning : answer;
 
-  final end = text.indexOf(_closeTag, start.end);
-  final before = text.substring(0, start.start).trim();
-  if (end == -1) {
-    return ReasoningPayload(
-      reasoning: text.substring(start.end).trim(),
-      answer: before,
-      thinkClosed: false,
-    );
-  }
+  void add(String chunk, {bool finalChunk = false}) {
+    final text = _carry.isEmpty ? chunk : _carry + chunk;
+    _carry = '';
+    if (!text.contains('<')) {
+      _current.write(text);
+      return;
+    }
 
-  final after = text.substring(end + '</think>'.length).trim();
+    var offset = 0;
+    for (final tag in _tag.allMatches(text)) {
+      final closing = text[tag.start + 1] == '/';
+      if (closing != thinking) continue;
+      _current.write(text.substring(offset, tag.start));
+      _current.endSection();
+      started = true;
+      thinking = !closing;
+      offset = tag.end;
+    }
+    var end = text.length;
+    if (!finalChunk) {
+      final start = text.lastIndexOf('<');
+      final expected = thinking ? '</think>' : '<think>';
+      if (start >= offset &&
+          end - start < expected.length &&
+          expected.startsWith(text.substring(start).toLowerCase())) {
+        _carry = text.substring(start);
+        end = start;
+      }
+    }
+    _current.write(text.substring(offset, end));
+  }
+}
+
+ReasoningPayload parseRawAssistantText(String rawText,
+    {bool streaming = false}) {
+  if (!rawText.contains('<')) {
+    return ReasoningPayload(
+        reasoning: '', answer: rawText.trim(), thinkClosed: false);
+  }
+  final inline = _InlineText()..add(rawText, finalChunk: !streaming);
   return ReasoningPayload(
-    reasoning: text.substring(start.end, end).trim(),
-    answer: [before, after].where((part) => part.isNotEmpty).join('\n\n'),
-    thinkClosed: true,
+    reasoning: inline.reasoning.text,
+    answer: inline.answer.text,
+    thinkClosed: inline.closed,
   );
 }
 
-/// Merge Ollama's native thinking field and older inline tags. Parse once per
-/// rendered update, not per network chunk, and never fall back to the unparsed
-/// response while the model is still thinking.
+/// Merge native thinking and legacy tags without re-scanning the conversation
+/// on every frame. Emit a complete string only for a rendered update.
 class ReplyBuffer {
-  final _content = StringBuffer();
-  final _thinking = StringBuffer();
+  final _inline = _InlineText();
+  final _native = _Channel();
   final _elapsed = Stopwatch()..start();
   int? _thinkingEndedAt;
 
   void add(String content, {String? thinking}) {
-    if (thinking != null && thinking.isNotEmpty) _thinking.write(thinking);
-    if (_thinking.isNotEmpty && content.trim().isNotEmpty) {
+    if (thinking != null) _native.write(thinking);
+    if (content.isEmpty) return;
+    _inline.add(content);
+    if (_inline.thinking) {
+      _thinkingEndedAt = null;
+    } else if (_inline.closed ||
+        (_native._buffer.isNotEmpty && content.trim().isNotEmpty)) {
       _thinkingEndedAt ??= _elapsed.elapsedMilliseconds;
     }
-    _content.write(content);
   }
 
   ReasoningPayload snapshot({required bool done}) {
-    final inline = parseRawAssistantText(_content.toString(), streaming: !done);
-    final reasoning = inline.reasoning.isNotEmpty
-        ? inline.reasoning
-        : _thinking.toString().trim();
-    if (reasoning.isEmpty) return inline;
-    final closed = done || inline.thinkClosed || _thinkingEndedAt != null;
-    if (closed) _thinkingEndedAt ??= _elapsed.elapsedMilliseconds;
-    return inline.copyWith(
+    if (done) _inline.add('', finalChunk: true);
+    final reasoning = _inline.reasoning.text.isNotEmpty
+        ? _inline.reasoning.text
+        : _native.text;
+    if (done && reasoning.isNotEmpty) {
+      _thinkingEndedAt ??= _elapsed.elapsedMilliseconds;
+    }
+    return ReasoningPayload(
       reasoning: reasoning,
-      thinkClosed: closed,
+      answer: _inline.answer.text,
+      thinkClosed: _inline.closed || _thinkingEndedAt != null,
       durationMs: _thinkingEndedAt,
     );
   }
@@ -159,8 +202,9 @@ ReasoningPayload? decodeReasoningComment(String text,
   }
 }
 
-String stripReasoningComment(String text) =>
-    text.replaceAll(_reasoningComment, '');
+String stripReasoningComment(String text) => text.contains('<!--reasoning:')
+    ? text.replaceAll(_reasoningComment, '')
+    : text;
 
 /// Older conversations can contain raw tags or a saved reasoning comment.
 String assistantAnswer(String text) =>

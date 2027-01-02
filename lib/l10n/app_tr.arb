@@ -1,4 +1,6 @@
 {
+  "historySaveError": "Değişiklikler kaydedilemedi. Lütfen yeniden deneyin.",
+  "settingsCodeBlockScroll": "Kod bloklarında kaydırmayı iyileştir",
   "truncatePrompt": "Bu mesaj ve sonraki tüm mesajlar silinsin mi? Bu işlem geri alınamaz.",
   "copiedAnswer": "Yanıt kopyalandı",
   "retryResponse": "Yanıtı yeniden oluştur",

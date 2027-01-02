@@ -61,4 +61,37 @@ void main() {
     expect(decodeReasoningComment('<!--reasoning:x-->'), isNull);
     expect(decodeReasoningComment('hello'), isNull);
   });
+  test('multiple thought blocks are independent of chunk boundaries', () {
+    const source = 'first <THINK>one</THINK> middle <think>two</think> end <';
+    final parsed = parseRawAssistantText(source);
+    expect(parsed.reasoning, 'one\n\ntwo');
+    expect(parsed.answer, 'first\n\nmiddle\n\nend <');
+    for (var size = 1; size <= source.length; size++) {
+      final reply = ReplyBuffer();
+      for (var offset = 0; offset < source.length; offset += size) {
+        reply.add(
+            source.substring(offset, (offset + size).clamp(0, source.length)));
+        final current = reply.snapshot(done: false);
+        expect(current.answer, isNot(contains('one')));
+        expect(current.answer, isNot(contains('two')));
+      }
+      final done = reply.snapshot(done: true);
+      expect(done.reasoning, parsed.reasoning);
+      expect(done.answer, parsed.answer);
+    }
+  });
+
+  test('long answers reuse completed reasoning without trimming history', () {
+    final thought = '思考 details ' * 10000;
+    final reply = ReplyBuffer()..add('<think>$thought</think>');
+    final initial = reply.snapshot(done: false);
+    for (var i = 0; i < 100; i++) {
+      reply.add('响应' * 200);
+      final update = reply.snapshot(done: false);
+      expect(identical(update.reasoning, initial.reasoning), isTrue);
+    }
+    final done = reply.snapshot(done: true);
+    expect(done.reasoning, thought.trim());
+    expect(done.answer, '响应' * 20000);
+  });
 }
